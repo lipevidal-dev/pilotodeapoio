@@ -6,14 +6,10 @@ import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { CardModule } from 'primeng/card';
 import { ButtonModule } from 'primeng/button';
-import { InputNumberModule } from 'primeng/inputnumber';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { MessageModule } from 'primeng/message';
 import { DividerModule } from 'primeng/divider';
-import { SelectModule } from 'primeng/select';
-import { CheckboxModule } from 'primeng/checkbox';
-import { DialogModule } from 'primeng/dialog';
 import { MessageService } from 'primeng/api';
 import { ScheduleService } from '../../services/schedule.service';
 import { ScheduleRefreshService } from '../../services/schedule-refresh.service';
@@ -22,6 +18,7 @@ import { ScheduleExportService } from '../../services/schedule-export.service';
 import { NextMotorConfigService } from '../../services/next-motor-config.service';
 import {
   ScheduleGridComponent,
+  type GridCellClickEvent,
   type GridDeletionSelectionComplete,
   type GridMoveRequest,
   type GridSelectionComplete,
@@ -35,14 +32,30 @@ import {
   ScheduleDeleteConfirmPopupComponent,
   type DeletePopupContext,
 } from '../../components/schedule-delete-confirm-popup/schedule-delete-confirm-popup.component';
-import { ScheduleLegendComponent } from '../../components/schedule-legend/schedule-legend.component';
-import { Cfm56TurbineIconComponent } from '../../components/icons/cfm56-turbine-icon.component';
+import {
+  PortalRequestApprovalDialogComponent,
+  type PortalRequestApprovalContext,
+} from '../../components/portal-request-approval-dialog/portal-request-approval-dialog.component';
+import {
+  ShiftSwapDialogComponent,
+  type ShiftSwapDialogContext,
+} from '../../components/shift-swap-dialog/shift-swap-dialog.component';
+import { SchedulePdfDialogComponent } from '../../components/schedule-pdf-dialog/schedule-pdf-dialog.component';
+import { PortalService } from '../../services/portal.service';
+import { ShiftSwapService } from '../../services/shift-swap.service';
+import { AuthService } from '../../services/auth.service';
+import {
+  filterGridByPdfScope,
+  type SchedulePdfScope,
+} from '../../utils/schedule-pdf-scope.util';
+import {
+  portalPendingRequestLabel,
+  portalPendingTypeFromCell,
+} from '../../utils/portal-request.util';
+import { AirplaneIconComponent } from '../../components/icons/airplane-icon.component';
 import { extractManualEditConflictMessage } from '../../utils/manual-edit-error.util';
 import { groupContiguousDays, isoDateFromGrid } from '../../utils/schedule-grid-selection.util';
-import { sortEmployeesBySeniority } from '../../utils/employee-sort.util';
 import { buildScheduleGrid } from '../../utils/schedule-cell.mapper';
-import { applyAuditPreviewToSchedule } from '../../utils/step-audit-grid.util';
-import { applyGridFilters } from '../../utils/schedule-grid.filter';
 import {
   computeGridAuditTotals,
   enrichGridAudit,
@@ -50,13 +63,9 @@ import {
   type GridAuditTotals,
 } from '../../utils/operational-audit.util';
 import type {
-  EmployeeType,
-  GenerateByStepsResponse,
   ManualEditResponse,
-  PublishBlockedResponse,
   ScheduleMonthResponse,
   ScheduleViolation,
-  StepGenerationOptions,
   ViolationSeverity,
 } from '../../models/api.models';
 import type { ScheduleGridData } from '../../models/schedule-grid.models';
@@ -67,20 +76,7 @@ import {
   type GenerationPersistenceValidation,
 } from '../../utils/generation-validation.util';
 
-const DEFAULT_STEP_OPTIONS = (): StepGenerationOptions => ({
-  paoCheckPreAllocations: false,
-  paoCheckRestrictions: false,
-  paoDemandPlanning: false,
-  paoCoverageT6: false,
-  paoCoverageT7: false,
-  paoCoverageT8: false,
-  paoAllocateFolgas: false,
-  paoAllocateFlights: false,
-  apaoCheckPreAllocations: false,
-  apaoCheckShiftPreference: false,
-  apaoCheckShiftRestrictions: false,
-  apaoAllocate: false,
-});
+export type ScheduleViewMode = 'planned' | 'executed';
 
 @Component({
   selector: 'app-schedule',
@@ -91,19 +87,17 @@ const DEFAULT_STEP_OPTIONS = (): StepGenerationOptions => ({
     RouterLink,
     CardModule,
     ButtonModule,
-    InputNumberModule,
     TableModule,
     TagModule,
     MessageModule,
     DividerModule,
-    SelectModule,
-    CheckboxModule,
-    DialogModule,
     ScheduleGridComponent,
     ScheduleAllocationPopupComponent,
     ScheduleDeleteConfirmPopupComponent,
-    ScheduleLegendComponent,
-    Cfm56TurbineIconComponent,
+    PortalRequestApprovalDialogComponent,
+    ShiftSwapDialogComponent,
+    SchedulePdfDialogComponent,
+    AirplaneIconComponent,
   ],
   templateUrl: './schedule.component.html',
   styleUrl: './schedule.component.scss',
@@ -117,16 +111,18 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   private readonly exportService = inject(ScheduleExportService);
   private readonly nextMotorConfig = inject(NextMotorConfigService);
   private readonly messages = inject(MessageService);
+  private readonly portalService = inject(PortalService);
+  private readonly shiftSwapService = inject(ShiftSwapService);
+  private readonly auth = inject(AuthService);
   private refreshSub?: Subscription;
 
   readonly yearSig = signal(this.workspace.year());
   readonly monthSig = signal(this.workspace.month());
 
-  readonly generatingSteps = signal(false);
-  readonly stepModalVisible = signal(false);
-  readonly stepOptions = signal<StepGenerationOptions>(DEFAULT_STEP_OPTIONS());
-  readonly stepAuditResult = signal<GenerateByStepsResponse | null>(null);
   readonly generatingNextMotor = signal(false);
+  readonly generatingPreferencesOnly = signal(false);
+  /** Geração completa com cobertura — oculto na UI; ligue para reexibir o botão antigo. */
+  readonly showFullGenerateButton = signal(false);
   readonly nextMotorSummary = signal<{
     enabledCount: number;
     totalCount: number;
@@ -138,61 +134,106 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   } | null>(null);
   readonly generatingFlights = signal(false);
   readonly publishing = signal(false);
+  readonly unpublishing = signal(false);
   readonly clearing = signal(false);
   readonly loadingView = signal(false);
-  readonly publishBlocked = signal<PublishBlockedResponse | null>(null);
+  readonly publishBlocked = signal<{ message: string } | null>(null);
   readonly generationBlocked = signal<GenerationPersistenceValidation | null>(null);
   readonly publishResult = signal<{ status: string } | null>(null);
   readonly scheduleData = signal<ScheduleMonthResponse | null>(null);
+  readonly executedScheduleData = signal<ScheduleMonthResponse | null>(null);
+  readonly scheduleView = signal<ScheduleViewMode>('planned');
   readonly manualEditing = signal(false);
   readonly allocationPopupVisible = signal(false);
   readonly allocationContext = signal<AllocationPopupContext | null>(null);
   readonly deletePopupVisible = signal(false);
   readonly deleteContext = signal<DeletePopupContext | null>(null);
+  readonly approvalDialogVisible = signal(false);
+  readonly approvalDialogContext = signal<PortalRequestApprovalContext | null>(null);
+  readonly processingApproval = signal(false);
+  readonly swapDialogVisible = signal(false);
+  readonly swapDialogContext = signal<ShiftSwapDialogContext | null>(null);
+  readonly processingSwap = signal(false);
+  readonly summaryVisible = signal(false);
+  readonly exportingPdf = signal(false);
+  readonly pdfDialogVisible = signal(false);
+  readonly pdfExportScope = signal<SchedulePdfScope | null>(null);
+  readonly linkedEmployeeId = computed(() => this.auth.user()?.employeeId ?? null);
   private pendingSelection: GridSelectionComplete | null = null;
   private pendingDeleteSelection: GridDeletionSelectionComplete | null = null;
+  /** Período em que a aba Realizada já foi aplicada como padrão (ano-mês). */
+  private executedDefaultPeriodKey: string | null = null;
 
-  readonly filterType = signal<'ALL' | EmployeeType>('ALL');
-  readonly filterEmployeeId = signal<string | null>(null);
-  readonly singleEmployeeOnly = signal(false);
   /** IDs de painéis/subseções recolhidos pelo usuário após a geração. */
   private readonly collapsedSections = signal<Set<string>>(new Set());
 
   readonly generation = computed(() => this.workspace.lastGeneration());
   /** Mês exibido na grade — prioriza o carregado em tela, não o id stale da última geração. */
   readonly activeScheduleMonthId = computed(
-    () => this.scheduleData()?.scheduleMonth.id ?? this.workspace.scheduleMonthId(),
+    () =>
+      this.activeScheduleData()?.scheduleMonth.id ?? this.workspace.scheduleMonthId(),
   );
   readonly scheduleMonthId = computed(() => this.workspace.scheduleMonthId());
 
+  readonly isExecutedView = computed(() => this.scheduleView() === 'executed');
+
+  readonly activeScheduleData = computed(() =>
+    this.isExecutedView() ? this.executedScheduleData() : this.scheduleData(),
+  );
+
+  readonly pageTitle = computed(() =>
+    this.isExecutedView() ? 'Escala Realizada' : 'Escala Planejada',
+  );
+
+  readonly pageSubtitle = computed(() =>
+    this.isExecutedView()
+      ? 'Registro diário do que foi executado — ajustes manuais independentes da escala planejada'
+      : 'Grade mensal — navegar, gerar, editar e publicar',
+  );
+
   readonly gridEditable = computed(() => {
+    if (this.isExecutedView()) {
+      return !!this.executedScheduleData();
+    }
     const status = this.scheduleData()?.scheduleMonth.status;
     return status === 'GENERATED' || status === 'DRAFT';
   });
 
-  readonly stepAllocationEntries = computed(() => {
-    const audit = this.stepAuditResult();
-    if (!audit) return [];
-    return Object.entries(audit.report.allocationsByStep).map(([step, counts]) => ({
-      step,
-      assignments: counts.assignments,
-      allocations: counts.allocations,
-    }));
+  readonly canPublishSchedule = computed(() => {
+    const status = this.scheduleData()?.scheduleMonth.status;
+    return !!status && status !== 'PUBLISHED' && status !== 'ARCHIVED';
   });
 
-  readonly apaoWithoutPaoWarning = computed(() => {
-    const steps = this.stepOptions();
-    const hasPaoCoverage =
-      steps.paoDemandPlanning || steps.paoCoverageT6 || steps.paoCoverageT7 || steps.paoCoverageT8;
-    return steps.apaoAllocate && !hasPaoCoverage;
+  readonly canUnpublishSchedule = computed(() => {
+    return this.scheduleData()?.scheduleMonth.status === 'PUBLISHED';
+  });
+
+  /** Realizada só aparece depois que a planejada estiver publicada. */
+  readonly canViewExecutedSchedule = computed(() => {
+    return this.scheduleData()?.scheduleMonth.status === 'PUBLISHED';
+  });
+
+  readonly canClearGeneration = computed(() => {
+    const data = this.scheduleData();
+    if (!data) return false;
+    if (data.scheduleMonth.status === 'PUBLISHED' || data.scheduleMonth.status === 'ARCHIVED') {
+      return false;
+    }
+    return data.assignments.length > 0;
+  });
+
+  readonly canGenerateSchedule = computed(() => {
+    const data = this.scheduleData();
+    if (!data) return true;
+    // Disponível em rascunho/criação mesmo com turnos manuais já alocados.
+    return (
+      data.scheduleMonth.status !== 'PUBLISHED' && data.scheduleMonth.status !== 'ARCHIVED'
+    );
   });
 
   /** Violações do mês (atualizadas após edição manual ou recarregar). */
   readonly violationList = computed((): ScheduleViolation[] => {
-    const audit = this.stepAuditResult();
-    if (audit?.report.violations?.length) {
-      return audit.report.violations;
-    }
+    if (this.isExecutedView()) return [];
     const data = this.scheduleData();
     if (data?.ruleViolations?.length) {
       const nameById = new Map(data.employees.map((e) => [e.id, e.name]));
@@ -224,18 +265,18 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   );
 
   readonly rawGrid = computed(() => {
-    const data = this.scheduleData();
+    const data = this.activeScheduleData();
     if (!data) return null;
-    const audit = this.stepAuditResult();
-    const viewData = audit ? applyAuditPreviewToSchedule(data, audit) : data;
     return buildScheduleGrid({
       year: this.yearSig(),
       month: this.monthSig(),
-      employees: viewData.employees,
-      assignments: viewData.assignments,
-      preAllocations: viewData.preAllocations,
-      operationalCadastros: viewData.operationalCadastros,
-      shifts: viewData.shifts,
+      employees: data.employees,
+      assignments: data.assignments,
+      preAllocations: data.preAllocations,
+      operationalCadastros: data.operationalCadastros,
+      shifts: data.shifts,
+      // Troca de turno só aparece/age na escala realizada.
+      shiftSwaps: this.isExecutedView() ? data.shiftSwaps : undefined,
     });
   });
 
@@ -251,33 +292,19 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   readonly displayGrid = computed((): ScheduleGridData | null => {
     const grid = this.rawGrid();
     if (!grid) return null;
-    const filtered = applyGridFilters(grid, {
-      type: this.filterType(),
-      employeeId: this.filterEmployeeId(),
-      singleEmployeeOnly: this.singleEmployeeOnly(),
-    });
-    return enrichGridAudit(filtered, this.auditViolations());
+    const enriched = enrichGridAudit(grid, this.auditViolations());
+    const scope = this.pdfExportScope();
+    if (!scope) return enriched;
+    return filterGridByPdfScope(enriched, scope, this.linkedEmployeeId());
   });
 
   readonly gridAuditTotals = computed((): GridAuditTotals | null => {
+    if (this.isExecutedView()) return null;
     const grid = this.displayGrid();
     const data = this.scheduleData();
     if (!grid) return null;
-    return computeGridAuditTotals(grid, data?.assignments ?? []);
+    return computeGridAuditTotals(grid, data?.assignments ?? [], data?.employees ?? []);
   });
-
-  readonly employeeOptions = computed(() => {
-    const data = this.scheduleData();
-    if (!data) return [];
-    const list = sortEmployeesBySeniority(data.employees);
-    return [{ label: 'Todos', value: null as string | null }, ...list.map((e) => ({ label: e.name, value: e.id }))];
-  });
-
-  readonly typeOptions = [
-    { label: 'Todos', value: 'ALL' as const },
-    { label: 'PAO', value: 'PAO' as const },
-    { label: 'APAO', value: 'APAO' as const },
-  ];
 
   hasVisibleRows(grid: ScheduleGridData): boolean {
     return grid.groups.some((g) => g.rows.length > 0);
@@ -295,6 +322,86 @@ export class ScheduleComponent implements OnInit, OnDestroy {
       'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
     ];
     return `${months[this.monthSig() - 1]}/${this.yearSig()}`;
+  }
+
+  async savePdf(): Promise<void> {
+    const grid = this.displayGrid();
+    if (!grid) {
+      this.messages.add({
+        severity: 'warn',
+        summary: 'Exportar PDF',
+        detail: 'Carregue a escala antes de salvar.',
+      });
+      return;
+    }
+    if (this.exportingPdf()) return;
+    this.pdfDialogVisible.set(true);
+  }
+
+  onPdfDialogVisibleChange(visible: boolean): void {
+    this.pdfDialogVisible.set(visible);
+  }
+
+  async confirmPdfExport(scope: SchedulePdfScope): Promise<void> {
+    if (this.exportingPdf()) return;
+    if (scope === 'mine' && !this.linkedEmployeeId()) {
+      this.messages.add({
+        severity: 'warn',
+        summary: 'Exportar PDF',
+        detail: 'Usuário sem colaborador vinculado.',
+      });
+      return;
+    }
+
+    this.exportingPdf.set(true);
+    this.pdfExportScope.set(scope);
+    await new Promise((r) => setTimeout(r, 200));
+
+    const grid = this.displayGrid();
+    if (!grid || grid.groups.every((g) => g.rows.length === 0)) {
+      this.pdfExportScope.set(null);
+      this.exportingPdf.set(false);
+      this.pdfDialogVisible.set(false);
+      this.messages.add({
+        severity: 'warn',
+        summary: 'Exportar PDF',
+        detail: 'Nenhum colaborador encontrado para o filtro selecionado.',
+      });
+      return;
+    }
+
+    const payload = this.exportService.prepareExportPayload(grid);
+    const ok = await this.exportService.exportPdf(payload, { scope });
+    this.pdfExportScope.set(null);
+    this.exportingPdf.set(false);
+    this.pdfDialogVisible.set(false);
+
+    if (!ok) {
+      this.messages.add({
+        severity: 'error',
+        summary: 'Exportar PDF',
+        detail: 'Não foi possível gerar o PDF.',
+      });
+    }
+  }
+
+  async confirmExcelExport(scope: SchedulePdfScope): Promise<void> {
+    if (this.exportingPdf()) return;
+    if (scope === 'mine' && !this.linkedEmployeeId()) {
+      this.messages.add({ severity: 'warn', summary: 'Exportar Excel', detail: 'Usuário sem colaborador vinculado.' });
+      return;
+    }
+    this.exportingPdf.set(true);
+    this.pdfExportScope.set(scope);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const grid = this.displayGrid();
+    const ok = grid && grid.groups.some((group) => group.rows.length > 0)
+      ? await this.exportService.exportExcel(this.exportService.prepareExportPayload(grid), scope)
+      : false;
+    this.pdfExportScope.set(null);
+    this.exportingPdf.set(false);
+    this.pdfDialogVisible.set(false);
+    if (!ok) this.messages.add({ severity: 'error', summary: 'Exportar Excel', detail: 'Não foi possível gerar o Excel.' });
   }
 
   ngOnInit(): void {
@@ -335,55 +442,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     this.refreshSub?.unsubscribe();
   }
 
-  openStepModal(): void {
-    this.stepModalVisible.set(true);
-  }
-
-  closeStepModal(): void {
-    this.stepModalVisible.set(false);
-  }
-
-  updateStepOption(key: keyof StepGenerationOptions, value: boolean): void {
-    this.stepOptions.update((current) => ({ ...current, [key]: value }));
-  }
-
-  clearStepAudit(): void {
-    this.stepAuditResult.set(null);
-  }
-
-  generateBySteps(): void {
-    if (this.apaoWithoutPaoWarning()) {
-      this.messages.add({
-        severity: 'warn',
-        summary: 'APAO sem cobertura PAO',
-        detail: 'APAO depende de cobertura PAO. Execute primeiro T6/T7/T8 ou marque cobertura.',
-      });
-    }
-
-    this.generatingSteps.set(true);
-    this.publishBlocked.set(null);
-    this.publishResult.set(null);
-    const steps = this.stepOptions();
-    this.scheduleService.generateBySteps(this.yearSig(), this.monthSig(), steps).subscribe({
-      next: (result) => {
-        this.generatingSteps.set(false);
-        this.stepAuditResult.set(result);
-        this.stepModalVisible.set(false);
-        this.messages.add({
-          severity: 'info',
-          summary: 'Auditoria por etapas',
-          detail: 'Grade parcial exibida — simulação não persistida.',
-        });
-      },
-      error: (err: HttpErrorResponse) => {
-        this.generatingSteps.set(false);
-        const msg = err.error?.error ?? err.message ?? 'Erro na geração por etapas';
-        this.messages.add({ severity: 'error', summary: 'Gerar por Etapas', detail: msg });
-      },
-    });
-  }
-
-  generateWithNextMotor(): void {
+  generateWithNextMotor(preferencesOnly = false): void {
     const summary = this.nextMotorSummary();
     if (summary?.scopeMode === 'selected' && summary.scopeSelectedCount === 0) {
       this.messages.add({
@@ -403,35 +462,43 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     }
     const y = this.yearSig();
     const m = this.monthSig();
-    if (
-      !window.confirm(
-        `Gerar escala automática para ${String(m).padStart(2, '0')}/${y}? ` +
-          'A geração anterior do mês será substituída (férias e folgas pedidas permanecem).',
-      )
-    ) {
+    const confirmMsg = preferencesOnly
+      ? `Gerar só preferências (sem preencher furos) para ${String(m).padStart(2, '0')}/${y}? ` +
+        'Aloca turno a turno por senioridade e deixa os gaps abertos para você fechar manualmente. ' +
+        'A geração anterior do mês será substituída (férias e folgas pedidas permanecem).'
+      : `Gerar escala automática para ${String(m).padStart(2, '0')}/${y}? ` +
+        'A geração anterior do mês será substituída (férias e folgas pedidas permanecem).';
+    if (!window.confirm(confirmMsg)) {
       return;
     }
-    this.generatingNextMotor.set(true);
+    const loadingSig = preferencesOnly ? this.generatingPreferencesOnly : this.generatingNextMotor;
+    loadingSig.set(true);
     this.publishBlocked.set(null);
     this.generationBlocked.set(null);
     this.publishResult.set(null);
-    this.scheduleService.generateSchedule(y, m).subscribe({
+    this.scheduleService.generateSchedule(y, m, preferencesOnly).subscribe({
       next: (result) => {
-        this.generatingNextMotor.set(false);
+        loadingSig.set(false);
         this.generationBlocked.set(null);
         const gaps = result.summary?.['coverageGaps'] ?? result.summary?.['coverageMissingCount'];
         const detail =
           `${result.assignmentsCreated} turno(s), ${result.allocationsCreated} alocação(ões).` +
-          (typeof gaps === 'number' && gaps > 0 ? ` ${gaps} furo(s) de cobertura.` : '');
+          (typeof gaps === 'number' && gaps > 0
+            ? ` ${gaps} furo(s)${preferencesOnly ? ' para alocar manualmente.' : ' de cobertura.'}`
+            : '');
         this.messages.add({
           severity: result.success ? 'success' : 'warn',
-          summary: result.success ? 'Escala gerada' : 'Escala gerada com pendências',
+          summary: preferencesOnly
+            ? 'Preferências alocadas'
+            : result.success
+              ? 'Escala gerada'
+              : 'Escala gerada com pendências',
           detail,
         });
         this.loadScheduleView();
       },
       error: (err: HttpErrorResponse) => {
-        this.generatingNextMotor.set(false);
+        loadingSig.set(false);
         const body = err.error as {
           error?: string;
           code?: string;
@@ -482,7 +549,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     if (!id) return;
     if (
       !window.confirm(
-        'Remover toda a geração deste mês (turnos, folgas sociais, folgas comuns, voos)? Férias e folgas pedidas (FP) não são alteradas.',
+        'Remover toda a geração deste mês (turnos, ND, folgas sociais, folgas comuns, voos)? Férias, folgas pedidas (FP) e folgas APAO solicitadas/aprovadas no portal não são alteradas.',
       )
     ) {
       return;
@@ -522,21 +589,44 @@ export class ScheduleComponent implements OnInit, OnDestroy {
           summary: 'Publicado',
           detail: `Escala ${res.month}/${res.year} publicada.`,
         });
+        // Publicação habilita Realizada — abre nela na próxima carga.
+        this.executedDefaultPeriodKey = null;
         this.loadScheduleView();
       },
       error: (err: HttpErrorResponse) => {
         this.publishing.set(false);
-        if (err.status === 409 && err.error?.code === 'PUBLISH_BLOCKED_CRITICAL_VIOLATIONS') {
-          this.publishBlocked.set(err.error as PublishBlockedResponse);
-          this.messages.add({
-            severity: 'error',
-            summary: 'Publicação bloqueada',
-            detail: err.error.message,
-          });
-          return;
-        }
         const msg = err.error?.message ?? err.error?.error ?? 'Erro ao publicar';
+        this.publishBlocked.set({ message: msg });
         this.messages.add({ severity: 'error', summary: 'Publicação', detail: msg });
+      },
+    });
+  }
+
+  unpublish(): void {
+    const id = this.activeScheduleMonthId();
+    if (!id) return;
+    this.unpublishing.set(true);
+    this.publishBlocked.set(null);
+    this.publishResult.set(null);
+    this.scheduleService.unpublishSchedule(id).subscribe({
+      next: (res) => {
+        this.unpublishing.set(false);
+        this.messages.add({
+          severity: 'success',
+          summary: 'Despublicado',
+          detail: `Escala ${res.month}/${res.year} voltou para edição (${res.status}).`,
+        });
+        if (this.isExecutedView()) {
+          this.scheduleView.set('planned');
+          this.executedScheduleData.set(null);
+        }
+        this.loadScheduleView();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.unpublishing.set(false);
+        const msg = err.error?.message ?? err.error?.error ?? 'Erro ao despublicar';
+        this.publishBlocked.set({ message: msg });
+        this.messages.add({ severity: 'error', summary: 'Despublicar', detail: msg });
       },
     });
   }
@@ -597,7 +687,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     from(ranges)
       .pipe(
         concatMap((range) =>
-          this.scheduleService.manualEditRange(monthId, {
+          this.manualEditRangeRequest(monthId, {
             employeeId: selection.employeeId,
             startDate: isoDateFromGrid(year, month, range.startDay),
             endDate: isoDateFromGrid(year, month, range.endDay),
@@ -638,7 +728,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     from(ranges)
       .pipe(
         concatMap((range) =>
-          this.scheduleService.manualEditRange(monthId, {
+          this.manualEditRangeRequest(monthId, {
             employeeId: selection.employeeId,
             startDate: isoDateFromGrid(year, month, range.startDay),
             endDate: isoDateFromGrid(year, month, range.endDay),
@@ -664,8 +754,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     const monthId = this.activeScheduleMonthId();
     if (!monthId) return;
     this.manualEditing.set(true);
-    this.scheduleService
-      .manualMove(monthId, {
+    this.manualMoveRequest(monthId, {
         source: {
           employeeId: move.source.employeeId,
           date: isoDateFromGrid(this.yearSig(), this.monthSig(), move.source.day),
@@ -682,44 +771,60 @@ export class ScheduleComponent implements OnInit, OnDestroy {
       });
   }
 
-  private handleManualEditSuccess(_res: ManualEditResponse, detail: string): void {
+  private handleManualEditSuccess(res: ManualEditResponse, detail: string): void {
     this.manualEditing.set(false);
     this.scheduleGrid?.clearSelection();
     this.pendingSelection = null;
     this.pendingDeleteSelection = null;
     this.allocationContext.set(null);
     this.deleteContext.set(null);
-    this.stepAuditResult.set(null);
+
+    const applyGrid = () => {
+      const grid = buildScheduleGrid({
+        year: this.yearSig(),
+        month: this.monthSig(),
+        employees: res.employees,
+        assignments: res.assignments,
+        preAllocations: res.preAllocations,
+        operationalCadastros: res.operationalCadastros,
+        shifts: res.shifts,
+      });
+      this.exportService.prepareExportPayload(grid);
+    };
+
+    if (this.isExecutedView()) {
+      this.executedScheduleData.set({
+        scheduleMonth: res.scheduleMonth,
+        employees: res.employees,
+        shifts: res.shifts,
+        assignments: res.assignments,
+        preAllocations: res.preAllocations,
+        operationalCadastros: res.operationalCadastros,
+      });
+      applyGrid();
+      this.messages.add({
+        severity: 'success',
+        summary: 'Escala Realizada',
+        detail,
+        life: 4000,
+      });
+      return;
+    }
+
     this.workspace.lastGeneration.set(null);
     this.syncWorkspacePeriod();
-    this.loadingView.set(true);
-    this.scheduleService.getSchedule(this.yearSig(), this.monthSig()).subscribe({
-      next: (data) => {
-        this.loadingView.set(false);
-        this.scheduleData.set(data);
-        this.workspace.scheduleMonthId.set(data.scheduleMonth.id);
-        const grid = buildScheduleGrid({
-          year: this.yearSig(),
-          month: this.monthSig(),
-          employees: data.employees,
-          assignments: data.assignments,
-          preAllocations: data.preAllocations,
-          operationalCadastros: data.operationalCadastros,
-          shifts: data.shifts,
-        });
-        this.exportService.prepareExportPayload(grid);
-        this.messages.add({ severity: 'success', summary: 'Escala', detail, life: 4000 });
-      },
-      error: () => {
-        this.loadingView.set(false);
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Escala',
-          detail: 'Alteração salva, mas falha ao recarregar a grade. Atualize o período.',
-          life: 5000,
-        });
-      },
+    // Usa o payload do PATCH — evita segundo GET /schedules e flash de loading.
+    this.scheduleData.set({
+      scheduleMonth: res.scheduleMonth,
+      employees: res.employees,
+      shifts: res.shifts,
+      assignments: res.assignments,
+      preAllocations: res.preAllocations,
+      operationalCadastros: res.operationalCadastros,
     });
+    this.workspace.scheduleMonthId.set(res.scheduleMonth.id);
+    applyGrid();
+    this.messages.add({ severity: 'success', summary: 'Escala', detail, life: 4000 });
   }
 
   private syncWorkspacePeriod(): void {
@@ -749,6 +854,26 @@ export class ScheduleComponent implements OnInit, OnDestroy {
         this.loadingView.set(false);
         this.scheduleData.set(data);
         this.workspace.scheduleMonthId.set(data.scheduleMonth.id);
+        const periodKey = `${this.yearSig()}-${this.monthSig()}`;
+        const published = data.scheduleMonth.status === 'PUBLISHED';
+
+        if (!published) {
+          this.executedDefaultPeriodKey = null;
+          if (this.isExecutedView()) {
+            this.scheduleView.set('planned');
+            this.executedScheduleData.set(null);
+          }
+        } else if (this.executedDefaultPeriodKey !== periodKey) {
+          // Abre em Realizada na primeira carga do mês publicado.
+          this.executedDefaultPeriodKey = periodKey;
+          this.scheduleView.set('executed');
+        }
+
+        if (this.isExecutedView() && published) {
+          this.loadExecutedScheduleView(false);
+          return;
+        }
+
         const grid = buildScheduleGrid({
           year: this.yearSig(),
           month: this.monthSig(),
@@ -763,8 +888,92 @@ export class ScheduleComponent implements OnInit, OnDestroy {
       error: () => {
         this.loadingView.set(false);
         this.scheduleData.set(null);
+        this.messages.add({
+          severity: 'error',
+          summary: 'Escala',
+          detail: 'Falha ao carregar escala do mês.',
+        });
       },
     });
+  }
+
+  loadExecutedScheduleView(showLoading = true): void {
+    if (showLoading) this.loadingView.set(true);
+    this.scheduleService.getExecutedSchedule(this.yearSig(), this.monthSig()).subscribe({
+      next: (data) => {
+        this.loadingView.set(false);
+        this.executedScheduleData.set(data);
+        const grid = buildScheduleGrid({
+          year: this.yearSig(),
+          month: this.monthSig(),
+          employees: data.employees,
+          assignments: data.assignments,
+          preAllocations: data.preAllocations,
+          operationalCadastros: data.operationalCadastros,
+          shifts: data.shifts,
+          shiftSwaps: data.shiftSwaps,
+        });
+        this.exportService.prepareExportPayload(grid);
+      },
+      error: () => {
+        this.loadingView.set(false);
+        this.messages.add({
+          severity: 'error',
+          summary: 'Escala Realizada',
+          detail: 'Falha ao carregar escala realizada.',
+        });
+      },
+    });
+  }
+
+  setScheduleView(mode: ScheduleViewMode): void {
+    if (this.scheduleView() === mode) return;
+    if (mode === 'executed' && !this.canViewExecutedSchedule()) {
+      this.messages.add({
+        severity: 'warn',
+        summary: 'Escala Realizada',
+        detail: 'Disponível somente após publicar a escala planejada.',
+        life: 4000,
+      });
+      return;
+    }
+    this.scheduleView.set(mode);
+    this.scheduleGrid?.clearSelection();
+    if (mode === 'executed') {
+      this.loadExecutedScheduleView();
+      return;
+    }
+    const data = this.scheduleData();
+    if (data) {
+      const grid = buildScheduleGrid({
+        year: this.yearSig(),
+        month: this.monthSig(),
+        employees: data.employees,
+        assignments: data.assignments,
+        preAllocations: data.preAllocations,
+        operationalCadastros: data.operationalCadastros,
+        shifts: data.shifts,
+      });
+      this.exportService.prepareExportPayload(grid);
+    }
+  }
+
+  private manualEditRangeRequest(
+    monthId: string,
+    payload: Parameters<ScheduleService['manualEditRange']>[1],
+  ) {
+    return this.isExecutedView()
+      ? this.scheduleService.executedManualEditRange(monthId, payload)
+      : this.scheduleService.manualEditRange(monthId, payload);
+  }
+
+  private manualMoveRequest(
+    monthId: string,
+    payload: Parameters<ScheduleService['manualMove']>[1],
+  ) {
+    return this.isExecutedView()
+      ? this.scheduleService.executedManualMove(monthId, payload)
+      : this.scheduleService.manualMove(monthId, payload);
   }
 
   prevMonth(): void {
@@ -796,13 +1005,6 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     this.yearSig.set(now.getFullYear());
     this.monthSig.set(now.getMonth() + 1);
     this.loadScheduleView();
-  }
-
-  onFiltersChange(): void {
-    if (this.singleEmployeeOnly() && !this.filterEmployeeId()) {
-      const first = this.scheduleData()?.employees[0];
-      if (first) this.filterEmployeeId.set(first.id);
-    }
   }
 
   summaryValue(key: string): string | number | boolean {
@@ -864,17 +1066,6 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     return this.isSectionCollapsed(sectionId) ? 'pi pi-chevron-right' : 'pi pi-chevron-down';
   }
 
-  statusTagSeverity(status: string): 'success' | 'info' | 'warn' | 'danger' | 'secondary' {
-    switch (status?.toUpperCase()) {
-      case 'PUBLISHED':
-        return 'success';
-      case 'GENERATED':
-        return 'info';
-      default:
-        return 'secondary';
-    }
-  }
-
   private normalizeViolationSeverity(severity: string | undefined): ViolationSeverity {
     const u = (severity ?? '').toUpperCase();
     if (u === 'CRITICAL' || u === 'CRÍTICA' || u === 'ALTA') {
@@ -892,5 +1083,191 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   ): ScheduleViolation[] {
     if (!list) return [];
     return list.filter((v) => this.normalizeViolationSeverity(v.severity) === severity);
+  }
+
+  onPendingCellClicked(event: GridCellClickEvent): void {
+    // Troca de turno: aprovação só na escala realizada.
+    if (this.isExecutedView()) {
+      const swap = event.cell.shiftSwap;
+      if (!swap) return;
+      const y = this.yearSig();
+      const m = this.monthSig();
+      const dateIso = `${y}-${String(m).padStart(2, '0')}-${String(event.day).padStart(2, '0')}`;
+      const mode =
+        swap.status === 'AWAITING_ADMIN' ? 'admin_approve' : 'awaiting_peer';
+      this.swapDialogContext.set({
+        mode,
+        kind: swap.counterpartName === 'sua escala' ? 'SELF' : 'PEER',
+        day: event.day,
+        dateIso: swap.sourceDate || dateIso,
+        swapId: swap.id,
+        targetName: swap.targetName || (swap.role === 'requester' ? swap.counterpartName : event.employeeName),
+        targetShiftCode:
+          swap.targetShiftCode ||
+          (swap.role === 'requester' ? swap.counterpartShiftCode : event.cell.display),
+        requesterName:
+          swap.requesterName || (swap.role === 'target' ? swap.counterpartName : event.employeeName),
+        requesterShiftCode:
+          swap.requesterShiftCode ||
+          (swap.role === 'target' ? swap.counterpartShiftCode : event.cell.display) ||
+          swap.ownShiftCode,
+        ownShiftCode: swap.ownShiftCode || event.cell.display,
+        sourceDate: swap.sourceDate,
+        targetDate: swap.targetDate ?? undefined,
+      });
+      this.swapDialogVisible.set(true);
+      return;
+    }
+
+    const pendingType = portalPendingTypeFromCell(event.cell);
+    if (!pendingType) return;
+
+    const y = this.yearSig();
+    const m = this.monthSig();
+    const dateIso = `${y}-${String(m).padStart(2, '0')}-${String(event.day).padStart(2, '0')}`;
+
+    this.approvalDialogContext.set({
+      day: event.day,
+      dateIso,
+      employeeId: event.employeeId,
+      employeeName: event.employeeName,
+      type: pendingType,
+      typeLabel: portalPendingRequestLabel(pendingType),
+    });
+    this.approvalDialogVisible.set(true);
+  }
+
+  onSwapDialogVisibleChange(visible: boolean): void {
+    this.swapDialogVisible.set(visible);
+    if (!visible) this.swapDialogContext.set(null);
+  }
+
+  approveShiftSwap(): void {
+    const id = this.swapDialogContext()?.swapId;
+    if (!id) return;
+    this.processingSwap.set(true);
+    this.shiftSwapService.approve(id).subscribe({
+      next: () => {
+        this.processingSwap.set(false);
+        this.swapDialogVisible.set(false);
+        this.swapDialogContext.set(null);
+        this.messages.add({
+          severity: 'success',
+          summary: 'Troca aprovada',
+          detail: 'Os turnos foram trocados na escala.',
+        });
+        this.loadScheduleView();
+      },
+      error: (err: { error?: { error?: string } }) => {
+        this.processingSwap.set(false);
+        this.messages.add({
+          severity: 'error',
+          summary: 'Erro',
+          detail: err.error?.error ?? 'Não foi possível aprovar a troca.',
+        });
+      },
+    });
+  }
+
+  rejectShiftSwap(): void {
+    const id = this.swapDialogContext()?.swapId;
+    if (!id) return;
+    this.processingSwap.set(true);
+    this.shiftSwapService.rejectByAdmin(id).subscribe({
+      next: () => {
+        this.processingSwap.set(false);
+        this.swapDialogVisible.set(false);
+        this.swapDialogContext.set(null);
+        this.messages.add({ severity: 'info', summary: 'Troca rejeitada' });
+        this.loadScheduleView();
+      },
+      error: (err: { error?: { error?: string } }) => {
+        this.processingSwap.set(false);
+        this.messages.add({
+          severity: 'error',
+          summary: 'Erro',
+          detail: err.error?.error ?? 'Não foi possível rejeitar a troca.',
+        });
+      },
+    });
+  }
+
+  onApprovalDialogVisibleChange(visible: boolean): void {
+    this.approvalDialogVisible.set(visible);
+    if (!visible) this.approvalDialogContext.set(null);
+  }
+
+  approvePendingRequest(): void {
+    const ctx = this.approvalDialogContext();
+    if (!ctx) return;
+
+    this.processingApproval.set(true);
+    this.portalService
+      .approveRequest({
+        employeeId: ctx.employeeId,
+        year: this.yearSig(),
+        month: this.monthSig(),
+        date: ctx.dateIso,
+        type: ctx.type,
+      })
+      .subscribe({
+        next: () => {
+          this.processingApproval.set(false);
+          this.approvalDialogVisible.set(false);
+          this.approvalDialogContext.set(null);
+          this.messages.add({
+            severity: 'success',
+            summary: 'Solicitação aprovada',
+            detail: `${ctx.typeLabel} registrada para ${ctx.employeeName}.`,
+          });
+          this.loadScheduleView();
+          this.scheduleRefresh.notify();
+        },
+        error: (err: { error?: { error?: string } }) => {
+          this.processingApproval.set(false);
+          this.messages.add({
+            severity: 'error',
+            summary: 'Erro',
+            detail: err.error?.error ?? 'Não foi possível aprovar a solicitação.',
+          });
+        },
+      });
+  }
+
+  rejectPendingRequest(): void {
+    const ctx = this.approvalDialogContext();
+    if (!ctx) return;
+
+    this.processingApproval.set(true);
+    this.portalService
+      .rejectRequest({
+        employeeId: ctx.employeeId,
+        year: this.yearSig(),
+        month: this.monthSig(),
+        date: ctx.dateIso,
+        type: ctx.type,
+      })
+      .subscribe({
+        next: () => {
+          this.processingApproval.set(false);
+          this.approvalDialogVisible.set(false);
+          this.approvalDialogContext.set(null);
+          this.messages.add({
+            severity: 'info',
+            summary: 'Solicitação rejeitada',
+            detail: `A solicitação de ${ctx.employeeName} foi removida.`,
+          });
+          this.loadScheduleView();
+          this.scheduleRefresh.notify();
+        },
+        error: (err: { error?: { error?: string } }) => {
+          this.processingApproval.set(false);
+          this.messages.add({
+            severity: 'error',
+            summary: 'Erro',
+            detail: err.error?.error ?? 'Não foi possível rejeitar a solicitação.',
+          });
+        },
+      });
   }
 }
