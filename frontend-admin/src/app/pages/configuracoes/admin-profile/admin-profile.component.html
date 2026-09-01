@@ -89,13 +89,6 @@
     <h2>Microsoft Authenticator</h2>
     @if (mfaEnabled()) {
       <p>A autenticação em duas etapas está ativa.</p>
-      @if (mfaQrCode()) {
-        <p>Leia este QR Code no Microsoft Authenticator do novo aparelho.</p>
-        <img [src]="mfaQrCode()" alt="QR Code para Microsoft Authenticator" width="240" height="240" />
-        <p>Chave manual: <code>{{ mfaManualKey() }}</code></p>
-        <p class="field-hint">Essa é a mesma chave dos aparelhos já configurados.</p>
-      }
-      <p-button label="Configurar outro aparelho" icon="pi pi-mobile" [loading]="mfaLoading()" (onClick)="beginMfaSetup()" />
       <div class="field"><label for="disableMfaCode">Código atual</label>
         <input pInputText id="disableMfaCode" [(ngModel)]="mfaCode" inputmode="numeric" maxlength="6" class="w-full" />
       </div>
