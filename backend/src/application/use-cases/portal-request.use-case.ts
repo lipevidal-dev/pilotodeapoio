@@ -684,9 +684,13 @@ export class PortalRequestUseCase {
       throw new Error("Data início deve ser anterior ou igual à data fim");
     }
 
-    const overlaps = await vacationRepo.findOverlapping(input.employeeId, startDate, endDate);
+    // Solicitações do portal ficam pendentes até a análise do administrador.
+    // Um pedido pendente não deve bloquear uma nova solicitação: ele pode ser
+    // rejeitado/cancelado e não representa férias efetivamente concedidas.
+    // Apenas períodos já aprovados impedem sobreposição.
+    const overlaps = await vacationRepo.findOverlapping(input.employeeId, startDate, endDate, ["APPROVED"]);
     if (overlaps.length > 0) {
-      throw new Error("Já existe férias (pendente ou aprovada) sobreposta a este período");
+      throw new Error("Já existe férias aprovada sobreposta a este período");
     }
 
     return vacationRepo.create({
