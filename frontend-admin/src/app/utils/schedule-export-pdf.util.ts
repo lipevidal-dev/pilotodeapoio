@@ -37,6 +37,23 @@ function prepareCloneForCapture(doc: Document): void {
     el.style.display = 'none';
   });
 
+  // Estas regras são aplicadas somente ao clone capturado pelo PDF, nunca à tela.
+  area.querySelectorAll<HTMLElement>('.grid-legend-row, .schedule-legend').forEach((el) => {
+    el.style.width = 'max-content';
+    el.style.minWidth = '100%';
+    el.style.flexWrap = 'nowrap';
+    el.style.gap = '0.35rem';
+    el.style.padding = '0.35rem 0.55rem';
+  });
+  area.querySelectorAll<HTMLElement>('.legend-items').forEach((el) => {
+    el.style.flexWrap = 'nowrap';
+    el.style.gap = '0.2rem';
+  });
+  area.querySelectorAll<HTMLElement>('.legend-chip').forEach((el) => {
+    el.style.fontSize = '0.58rem';
+    el.style.padding = '0.16rem 0.35rem';
+  });
+
   area.querySelectorAll<HTMLElement>('.sticky-col, .sticky-summary-block').forEach((el) => {
     el.style.position = 'static';
     el.style.left = 'auto';

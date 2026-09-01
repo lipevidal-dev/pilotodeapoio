@@ -65,30 +65,6 @@ $crosshair-focus-bg: #fce1d7;
 }
 
 .schedule-grid-export-area--capturing {
-  // A legenda deve ocupar uma única faixa no PDF, sem empilhar os chips.
-  .grid-legend-row {
-    width: max-content !important;
-    min-width: 100% !important;
-  }
-
-  ::ng-deep .schedule-legend {
-    flex-wrap: nowrap !important;
-    width: max-content !important;
-    min-width: 100% !important;
-    gap: 0.35rem !important;
-    padding: 0.35rem 0.55rem !important;
-  }
-
-  ::ng-deep .legend-items {
-    flex-wrap: nowrap !important;
-    gap: 0.2rem !important;
-  }
-
-  ::ng-deep .legend-chip {
-    font-size: 0.58rem !important;
-    padding: 0.16rem 0.35rem !important;
-  }
-
   .sticky-col,
   .sticky-summary-block {
     position: static !important;
