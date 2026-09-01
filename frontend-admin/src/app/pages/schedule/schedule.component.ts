@@ -154,9 +154,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   readonly swapDialogVisible = signal(false);
   readonly swapDialogContext = signal<ShiftSwapDialogContext | null>(null);
   readonly processingSwap = signal(false);
-  // O resumo faz parte da escala e também deve acompanhar a exportação PDF.
-  // O controle visual foi removido, portanto ele permanece sempre visível.
-  readonly summaryVisible = signal(true);
+  readonly summaryVisible = signal(false);
   readonly exportingPdf = signal(false);
   readonly pdfDialogVisible = signal(false);
   readonly pdfExportScope = signal<SchedulePdfScope | null>(null);

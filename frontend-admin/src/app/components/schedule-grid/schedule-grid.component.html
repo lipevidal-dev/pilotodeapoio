@@ -1,7 +1,31 @@
+@if (!hideSummaryToolbar()) {
+  <div class="summary-toolbar">
+    <p-button
+      [label]="summaryToggleLabel()"
+      [icon]="summaryVisible() ? 'pi pi-eye-slash' : 'pi pi-eye'"
+      severity="secondary"
+      size="small"
+      [text]="true"
+      (onClick)="toggleSummary()"
+    />
+  </div>
+}
+
 <div id="schedule-grid-export-area" class="schedule-grid-export-area">
 @if (showLegend()) {
   <div class="grid-legend-row">
     <app-schedule-legend class="grid-legend" />
+    @if (hideSummaryToolbar()) {
+      <p-button
+        [label]="summaryToggleLabel()"
+        [icon]="summaryVisible() ? 'pi pi-eye-slash' : 'pi pi-eye'"
+        severity="secondary"
+        size="small"
+        [text]="true"
+        styleClass="legend-summary-toggle"
+        (onClick)="toggleSummary()"
+      />
+    }
   </div>
 }
 
