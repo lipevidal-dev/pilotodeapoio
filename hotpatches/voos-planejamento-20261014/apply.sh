@@ -7,7 +7,7 @@ BACKUP_DIR="$ROOT/hotpatch-backup/voos-planejamento-20261014"
 ADMIN_CID="${ADMIN_CONTAINER:-piloto_apoio_admin}"
 BACKEND_CID="${BACKEND_CONTAINER:-piloto_apoio_backend}"
 DB_CID="${DB_CONTAINER:-piloto_apoio_db}"
-VERSION="${VERSION:-7}"
+VERSION="${VERSION:-8}"
 WORKDIR=$(mktemp -d)
 trap 'rm -rf "$WORKDIR"' EXIT
 
@@ -89,10 +89,6 @@ if docker ps --format '{{.Names}}' | grep -qx "$BACKEND_CID"; then
   done
   docker cp "$PATCH_DIR/dist/flight-planning.use-case.js" \
     "$BACKEND_CID:/app/dist/application/use-cases/flight-planning.use-case.js"
-  docker cp "$PATCH_DIR/dist/require-auth.js" \
-    "$BACKEND_CID:/app/dist/interfaces/http/middleware/require-auth.js"
-  docker cp "$PATCH_DIR/dist/require-admin.js" \
-    "$BACKEND_CID:/app/dist/interfaces/http/middleware/require-admin.js"
   docker cp "$PATCH_DIR/dist/flight-planning.controller.js" \
     "$BACKEND_CID:/app/dist/interfaces/http/controllers/flight-planning.controller.js"
 
