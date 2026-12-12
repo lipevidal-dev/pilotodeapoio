@@ -3,7 +3,6 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { environment } from '../../../environments/environment';
 import { BRAND_LOGO_ALT, BRAND_LOGO_SRC } from '../../core/brand';
-import { FlightPlanningService } from '../../services/flight-planning.service';
 
 interface NavItem {
   label: string;
@@ -20,14 +19,12 @@ interface NavItem {
 })
 export class EmployeeLayoutComponent implements OnInit {
   private readonly auth = inject(AuthService);
-  private readonly flightPlanning = inject(FlightPlanningService);
 
   readonly authRequired = environment.authRequired;
   readonly userName = () => this.auth.user()?.name ?? 'Colaborador';
   readonly brandLogoSrc = BRAND_LOGO_SRC;
   readonly brandLogoAlt = BRAND_LOGO_ALT;
   readonly isMobile = signal(false);
-  readonly flightPlanningEnabled = signal(false);
 
   readonly navItems: NavItem[] = [
     { label: 'Minha Escala', icon: 'pi pi-calendar', route: '/portal/escala' },
@@ -42,10 +39,6 @@ export class EmployeeLayoutComponent implements OnInit {
       this.isMobile.set(query.matches);
       query.addEventListener('change', (event) => this.isMobile.set(event.matches));
     }
-    this.flightPlanning.status().subscribe({
-      next: (status) => this.flightPlanningEnabled.set(status.enabled),
-      error: () => this.flightPlanningEnabled.set(false),
-    });
   }
 
   logout(): void {

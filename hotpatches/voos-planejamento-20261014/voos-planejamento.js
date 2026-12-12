@@ -54,10 +54,10 @@
     var style = document.createElement("style");
     style.id = "vp-styles";
     style.textContent =
-      ".vp-disabled{opacity:.45!important;cursor:not-allowed!important;pointer-events:none!important}" +
       ".mobile-tabbar{overflow-x:auto!important;flex-wrap:nowrap!important;-webkit-overflow-scrolling:touch}" +
       ".mobile-tab[data-vp-menu]{flex:0 0 auto;min-width:3.4rem}" +
       ".mobile-tab[data-vp-menu] span{font-size:.62rem!important;line-height:1.05!important;white-space:normal!important;text-align:center}" +
+      ".nav-link[data-vp-menu] span,.mobile-drawer__link[data-vp-menu] span{display:inline!important}" +
       ".mobile-header{position:relative}" +
       ".vp-header-btn{margin-left:auto;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:.1rem;min-width:2.8rem;border:0;background:transparent;color:#f15a22;font:inherit;font-size:.62rem;font-weight:700;cursor:pointer;padding:.15rem .35rem}" +
       ".vp-header-btn i{font-size:1.05rem;color:#f15a22}" +
@@ -134,9 +134,12 @@
 
   function placeAfter(sample, kind, label) {
     var parent = sample.parentElement;
-    if (!parent || parent.querySelector("[data-vp-menu='" + kind + "']")) return;
+    if (!parent) return null;
+    var existing = parent.querySelector("[data-vp-menu='" + kind + "']");
+    if (existing) return existing;
     var node = sample.cloneNode(true);
-    node.classList.remove("active", "mobile-tab--active", "mobile-drawer__link--active");
+    node.classList.remove("active", "mobile-tab--active", "mobile-drawer__link--active", "vp-disabled");
+    node.removeAttribute("href");
     var icon = node.querySelector("i");
     if (icon) icon.className = "pi pi-map";
     var span = node.querySelector("span");
@@ -146,17 +149,32 @@
     bindMenu(node, kind);
     if (kind === "portal") syncOne(node);
     sample.insertAdjacentElement("afterend", node);
+    return node;
+  }
+
+  function firstLink(root, labels) {
+    for (var i = 0; i < labels.length; i++) {
+      var found = links(root, labels[i]);
+      if (found.length) return found[found.length - 1];
+    }
+    return null;
+  }
+
+  function injectIn(root, kind, afterLabels, fallbackSelector, label) {
+    if (!root || root.querySelector("[data-vp-menu='" + kind + "']")) return;
+    var sample = firstLink(root, afterLabels);
+    if (!sample && fallbackSelector) sample = root.querySelector(fallbackSelector);
+    if (sample) placeAfter(sample, kind, label);
   }
 
   function syncOne(node) {
     if (node.getAttribute("data-vp-menu") !== "portal") return;
-    node.classList.toggle("vp-disabled", !enabled);
+    node.classList.remove("vp-disabled");
+    node.removeAttribute("aria-disabled");
     if (!enabled) {
       node.setAttribute("title", "O administrador ainda não habilitou Voos Planejamento.");
-      node.setAttribute("aria-disabled", "true");
     } else {
       node.removeAttribute("title");
-      node.removeAttribute("aria-disabled");
     }
   }
 
@@ -189,36 +207,55 @@
   }
 
   function ensureMenus() {
-    if (angularMenuExists()) {
-      removeInjected();
-      document.querySelectorAll(".employee-shell, .admin-shell").forEach(function (shell) {
-        ensureHeaderButton(shell, shell.classList.contains("admin-shell") ? "admin" : "portal");
-      });
-      return;
-    }
+    var hasPortalAngular = !!document.querySelector('a[href="/portal/voos-planejamento"]');
+    var hasAdminAngular = !!document.querySelector('a[href="/cadastros/voos-planejamento"]');
     document.querySelectorAll(".employee-shell").forEach(function (shell) {
-      var anchors = links(shell, "Férias");
-      if (!anchors.length) anchors = links(shell, "Troca de Turno").concat(links(shell, "Troca"));
-      anchors.forEach(function (anchor) {
-        placeAfter(anchor, "portal");
-      });
+      if (!hasPortalAngular) {
+        injectIn(
+          shell.querySelector("nav.nav") || shell,
+          "portal",
+          ["Férias", "Troca de Turno", "Troca", "Preferências de Turno", "Minha Escala"],
+          "a.nav-link:last-of-type"
+        );
+      }
+      var tabbar = shell.querySelector(".mobile-tabbar");
+      if (tabbar && !tabbar.querySelector('a[href="/portal/voos-planejamento"]')) {
+        injectIn(
+          tabbar,
+          "portal",
+          ["Férias", "Troca", "Turnos", "Escala"],
+          "a.mobile-tab:last-of-type, button.mobile-tab:not(.mobile-tab--logout)",
+          "Voos"
+        );
+      }
       ensureHeaderButton(shell, "portal");
     });
     document.querySelectorAll(".admin-shell").forEach(function (shell) {
-      links(shell, "Voos").forEach(function (anchor) {
-        placeAfter(anchor, "admin");
-      });
+      if (!hasAdminAngular) {
+        injectIn(
+          shell.querySelector("nav.nav") || shell,
+          "admin",
+          ["Voos", "Folgas Pedidas", "Férias", "Simulador"],
+          "a.nav-link:last-of-type"
+        );
+      }
       var tabbar = shell.querySelector(".mobile-tabbar");
-      if (tabbar && !tabbar.querySelector("[data-vp-menu='admin']")) {
-        var escala = links(tabbar, "Escala")[0] || tabbar.querySelector("a.mobile-tab, button.mobile-tab");
-        if (escala) placeAfter(escala, "admin", "Voos");
+      if (tabbar) {
+        injectIn(tabbar, "admin", ["Escala", "Início", "Menu"], "a.mobile-tab", "Voos");
       }
       ensureHeaderButton(shell, "admin");
     });
     document.querySelectorAll(".mobile-drawer").forEach(function (drawer) {
-      if (drawer.querySelector("[data-vp-menu='admin']")) return;
-      var sample = links(drawer, "Voos")[0] || links(drawer, "Férias")[0] || drawer.querySelector(".mobile-drawer__link");
-      if (sample) placeAfter(sample, "admin");
+      if (hasAdminAngular && drawer.querySelector('button, a')) {
+        /* still inject overlay entry if Angular route is missing from drawer */
+      }
+      injectIn(
+        drawer,
+        "admin",
+        ["Voos", "Férias", "Folgas Pedidas", "Simulador"],
+        ".mobile-drawer__link",
+        "Voos Planejamento"
+      );
     });
     syncPortal();
   }
