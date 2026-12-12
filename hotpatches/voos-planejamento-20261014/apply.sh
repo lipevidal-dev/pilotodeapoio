@@ -7,7 +7,7 @@ BACKUP_DIR="$ROOT/hotpatch-backup/voos-planejamento-20261014"
 ADMIN_CID="${ADMIN_CONTAINER:-piloto_apoio_admin}"
 BACKEND_CID="${BACKEND_CONTAINER:-piloto_apoio_backend}"
 DB_CID="${DB_CONTAINER:-piloto_apoio_db}"
-VERSION="${VERSION:-8}"
+VERSION="${VERSION:-14}"
 WORKDIR=$(mktemp -d)
 trap 'rm -rf "$WORKDIR"' EXIT
 
@@ -71,11 +71,11 @@ docker cp "$ADMIN_CID:/usr/share/nginx/html/index.html" "$WORKDIR/index.html"
 cp -a "$WORKDIR/index.html" "$BACKUP_DIR/index.html"
 
 python3 "$PATCH_DIR/patch-index.py" "$WORKDIR/index.html" "$VERSION"
-docker cp "$PATCH_DIR/voos-planejamento.js" "$ADMIN_CID:/usr/share/nginx/html/voos-planejamento.js"
+docker cp "$PATCH_DIR/voos-planejamento.js" "$ADMIN_CID:/usr/share/nginx/html/voos-planejamento-v${VERSION}.js"
 docker cp "$WORKDIR/index.html" "$ADMIN_CID:/usr/share/nginx/html/index.html"
 
-docker exec "$ADMIN_CID" grep -q "voos-planejamento.js?v=${VERSION}" /usr/share/nginx/html/index.html
-curl -fsS "http://127.0.0.1:8080/voos-planejamento.js?v=${VERSION}" >/dev/null
+docker exec "$ADMIN_CID" grep -q "voos-planejamento-v${VERSION}.js" /usr/share/nginx/html/index.html
+curl -fsS "http://127.0.0.1:8080/voos-planejamento-v${VERSION}.js" >/dev/null
 
 if docker ps --format '{{.Names}}' | grep -qx "$BACKEND_CID"; then
   docker exec "$BACKEND_CID" mkdir -p \

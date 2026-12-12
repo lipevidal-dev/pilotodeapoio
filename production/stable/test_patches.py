@@ -25,9 +25,9 @@ def test_index() -> None:
     text = dest.read_text(encoding="utf-8")
     assert_true("main-G3IDYHYP.js" in text, "Angular main saiu do index")
     assert_true("escala-stable:2026.12.12" in text, "marcador ausente")
-    assert_true("voos-planejamento.js?v=20261212" in text, "voos ausente")
+    assert_true("voos-planejamento-v14.js" in text, "voos ausente")
     assert_true("ff-display-v20261212.js" in text, "ff ausente")
-    assert_true(text.count("voos-planejamento.js") == 1, "voos duplicado")
+    assert_true(text.count("voos-planejamento-v14.js") == 1, "voos duplicado")
     patch(dest, HERE / "manifest.json")
     text2 = dest.read_text(encoding="utf-8")
     assert_true(text2.count("ff-display-v20261212.js") == 1, "ff duplicou no reapply")
@@ -95,7 +95,11 @@ def test_nginx() -> None:
     mod.patch(dest)
     text = dest.read_text(encoding="utf-8")
     assert_true("Overlays da versão estável" in text, "nginx sem overlay")
+    assert_true("voos-planejamento(?:-v" in text, "nginx sem cache-bust voos-v*")
     assert_true(text.find("Overlays da versão estável") < text.find("Cache para assets com hash"), "regex overlay precisa vir antes")
+    first = dest.read_text(encoding="utf-8")
+    mod.patch(dest)
+    assert_true(dest.read_text(encoding="utf-8") == first, "nginx duplicou overlay no reapply")
     shutil.rmtree(work)
 
 

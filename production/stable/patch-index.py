@@ -27,7 +27,7 @@ def strip_old_overlays(text: str) -> str:
         r'\s*<script src="folga-4\.js[^"]*"></script>',
         r'\s*<script src="folga-feriado\.js[^"]*"></script>',
         r'\s*<script src="ff-display-v[^"]*"></script>',
-        r'\s*<script src="voos-planejamento\.js[^"]*"></script>',
+        r'\s*<script src="voos-planejamento(?:-v[^"]*)?\.js[^"]*"></script>',
     ]
     for pattern in patterns:
         text = re.sub(pattern, "", text)

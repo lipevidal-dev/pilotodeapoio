@@ -1,20 +1,98 @@
 (function () {
+  if (window.__vpOverlayV14) return;
+  window.__vpOverlayV14 = true;
+
   var API = "/api";
   var MARK = "vp-menu";
+  var capturedToken = null;
+
+  function rememberToken(value) {
+    var raw = String(value || "").replace(/^Bearer\s+/i, "").trim();
+    if (!raw || raw === "null" || raw === "undefined") return;
+    capturedToken = raw;
+    try {
+      sessionStorage.setItem("escala_auth_token", raw);
+    } catch (e) {}
+  }
+
+  function readStoredToken() {
+    var keys = ["escala_auth_token", "token", "authToken", "access_token", "jwt"];
+    var stores = [];
+    try { stores.push(sessionStorage); } catch (e) {}
+    try { stores.push(localStorage); } catch (e) {}
+    for (var s = 0; s < stores.length; s++) {
+      for (var k = 0; k < keys.length; k++) {
+        try {
+          var v = stores[s].getItem(keys[k]);
+          if (v) return v;
+        } catch (e) {}
+      }
+    }
+    return null;
+  }
 
   function token() {
-    try {
-      return sessionStorage.getItem("escala_auth_token") || localStorage.getItem("escala_auth_token");
-    } catch (e) {
-      return null;
-    }
+    if (capturedToken) return capturedToken;
+    var stored = readStoredToken();
+    if (stored) rememberToken(stored);
+    return capturedToken;
   }
+
+  (function hookAngularAuth() {
+    var proto = XMLHttpRequest.prototype;
+    var origSet = proto.setRequestHeader;
+    proto.setRequestHeader = function (name, value) {
+      if (String(name).toLowerCase() === "authorization") rememberToken(value);
+      return origSet.apply(this, arguments);
+    };
+    if (!window.fetch) return;
+    var origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        var headers = init && init.headers;
+        if (headers) {
+          if (typeof headers.get === "function") {
+            rememberToken(headers.get("Authorization") || headers.get("authorization"));
+          } else {
+            rememberToken(headers.Authorization || headers.authorization);
+          }
+        }
+        if (input && input.headers && typeof input.headers.get === "function") {
+          rememberToken(input.headers.get("Authorization") || input.headers.get("authorization"));
+        }
+      } catch (e) {}
+      return origFetch.apply(this, arguments);
+    };
+  })();
 
   function authHeaders() {
     var t = token();
     return t
       ? { Authorization: "Bearer " + t, "Content-Type": "application/json" }
       : { "Content-Type": "application/json" };
+  }
+
+  function apiRequest(method, path, body) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open(method, API + path, true);
+      var headers = authHeaders();
+      Object.keys(headers).forEach(function (key) {
+        xhr.setRequestHeader(key, headers[key]);
+      });
+      xhr.onload = function () {
+        var data = {};
+        try {
+          data = JSON.parse(xhr.responseText || "{}");
+        } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(data.error || ("Falha " + xhr.status)));
+      };
+      xhr.onerror = function () {
+        reject(new Error("Falha de rede"));
+      };
+      xhr.send(body ? JSON.stringify(body) : null);
+    });
   }
 
   function textOf(el) {
@@ -395,10 +473,7 @@
 
   function refreshStatus() {
     if (!token()) return;
-    fetch(API + "/portal/flight-planning", { headers: authHeaders() })
-      .then(function (r) {
-        return r.ok ? r.json() : null;
-      })
+    apiRequest("GET", "/portal/flight-planning")
       .then(function (data) {
         if (!data) return;
         var was = enabled;
@@ -511,7 +586,7 @@
     rootEl().hidden = false;
     if (next === "admin") {
       startAdminLive();
-      loadAdmin();
+      setTimeout(function () { loadAdmin(); }, 250);
     } else {
       portalDirty = false;
       refreshStatus();
@@ -663,17 +738,7 @@
       return { date: line.date, description: String(line.description || "").trim() };
     }));
     var wasEditing = editing;
-    fetch(API + "/portal/flight-planning/requests", {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ lines: lines }),
-    })
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (body) {
-          if (!r.ok) throw new Error(body.error || "Não foi possível enviar a solicitação.");
-          return body;
-        });
-      })
+    apiRequest("POST", "/portal/flight-planning/requests", { lines: lines })
       .then(function (body) {
         submitting = false;
         closeConfirm();
@@ -702,18 +767,13 @@
       });
   }
 
-  function loadAdmin(quiet) {
-    if (!quiet) {
+  function loadAdmin(quiet, attempt) {
+    attempt = attempt || 0;
+    if (!quiet && attempt === 0) {
       adminLoading = true;
       render();
     }
-    fetch(API + "/flight-planning", { headers: authHeaders() })
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (body) {
-          if (!r.ok) throw new Error(body.error || "Não foi possível carregar as solicitações.");
-          return body;
-        });
-      })
+    apiRequest("GET", "/flight-planning")
       .then(function (view) {
         var snap = JSON.stringify(view);
         if (quiet && snap === lastAdminJson) return;
@@ -727,20 +787,22 @@
         render();
       })
       .catch(function (err) {
+        var msg = (err && err.message) || "Não foi possível carregar as solicitações.";
+        if (isAuthError(msg) && attempt < 10) {
+          setTimeout(function () { loadAdmin(quiet, attempt + 1); }, 400);
+          return;
+        }
         adminLoading = false;
-        var msg = err.message || "Não foi possível carregar as solicitações.";
         if (isAuthError(msg)) {
           notice = {
             ok: false,
-            text: "Sessão expirada. Dá F5 ou entra de novo — as solicitações não foram apagadas.",
+            text: "Não consegui ler as solicitações com esta sessão. Dá F5 (ou entra de novo). Nada foi apagado.",
           };
-          if (adminView && adminView.requests && adminView.requests.length) {
-            render();
-            return;
-          }
+          render();
+          return;
         }
         if (!quiet) {
-          adminView = { enabled: enabled, requests: [], emailText: "", error: msg };
+          notice = { ok: false, text: msg };
           render();
         }
       });
@@ -845,17 +907,7 @@
       payload.startsOn = periodStart;
       payload.endsOn = periodEnd;
     }
-    fetch(API + "/flight-planning/settings", {
-      method: "PUT",
-      headers: authHeaders(),
-      body: JSON.stringify(payload),
-    })
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (body) {
-          if (!r.ok) throw new Error(body.error || "Não foi possível alterar a habilitação.");
-          return body;
-        });
-      })
+    apiRequest("PUT", "/flight-planning/settings", payload)
       .then(function (result) {
         enabled = !!result.enabled;
         periodFormOpen = false;
