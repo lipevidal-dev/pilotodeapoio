@@ -35,6 +35,110 @@
     });
   }
 
+  function isAuthError(msg) {
+    return /token|autentica|expirad|unauthorized|401/i.test(String(msg || ""));
+  }
+
+  function monthKey(date) {
+    return String(date || "").slice(0, 7);
+  }
+
+  function monthChipLabel(ym) {
+    var p = String(ym || "").split("-");
+    var name = MONTHS_PT[Number(p[1]) - 1];
+    return name ? name + "/" + p[0] : ym;
+  }
+
+  function formatEmail(requests) {
+    var order = [];
+    var names = {};
+    var bucket = {};
+    (requests || [])
+      .slice()
+      .sort(function (a, b) {
+        return String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
+      })
+      .forEach(function (req) {
+        var id = req.employeeId;
+        if (!bucket[id]) {
+          bucket[id] = [];
+          names[id] = String(req.employeeName || "Colaborador").trim() || "Colaborador";
+          order.push(id);
+        }
+        bucket[id] = bucket[id].concat(req.lines || []);
+      });
+    return order
+      .map(function (id) {
+        var body = sortLines(bucket[id])
+          .map(function (line) {
+            return "Data: " + formatBr(line.date) + "\nSolicitação do voo: " + String(line.description || "").trim();
+          })
+          .join("\n\n");
+        return names[id] + " solicita:\n" + body;
+      })
+      .join("\n\n");
+  }
+
+  function flightMonths(view) {
+    var seen = {};
+    var keys = [];
+    (view.requests || []).forEach(function (req) {
+      (req.lines || []).forEach(function (line) {
+        var ym = monthKey(line.date);
+        if (/^\d{4}-\d{2}$/.test(ym) && !seen[ym]) {
+          seen[ym] = 1;
+          keys.push(ym);
+        }
+      });
+    });
+    keys.sort();
+    return keys;
+  }
+
+  function monthEmployeeCount(view, ym) {
+    var ids = {};
+    (view.requests || []).forEach(function (req) {
+      var has = (req.lines || []).some(function (line) { return monthKey(line.date) === ym; });
+      if (has) ids[req.employeeId] = 1;
+    });
+    return Object.keys(ids).length;
+  }
+
+  function viewForMonth(view, ym) {
+    if (!view) return view;
+    if (!ym) {
+      return Object.assign({}, view, { emailText: formatEmail(view.requests || []) });
+    }
+    var requests = (view.requests || [])
+      .map(function (req) {
+        return Object.assign({}, req, {
+          lines: (req.lines || []).filter(function (line) { return monthKey(line.date) === ym; }),
+        });
+      })
+      .filter(function (req) { return req.lines.length; });
+    var wanted = {};
+    requests.forEach(function (req) { wanted[req.employeeId] = 1; });
+    var roster = (view.roster || []).map(function (row) {
+      return Object.assign({}, row, { requested: !!wanted[row.employeeId] });
+    });
+    var requestedCount = roster.filter(function (row) { return row.requested; }).length;
+    var records = (view.records || [])
+      .map(function (rec) {
+        return Object.assign({}, rec, {
+          lines: (rec.lines || []).filter(function (line) { return monthKey(line.date) === ym; }),
+        });
+      })
+      .filter(function (rec) { return rec.lines.length; });
+    return Object.assign({}, view, {
+      requests: requests,
+      records: records,
+      roster: roster,
+      requestedCount: requestedCount,
+      pendingCount: roster.length - requestedCount,
+      emailText: formatEmail(requests),
+    });
+  }
+
   function angularMenuExists() {
     return !!document.querySelector(
       'a[href="/portal/voos-planejamento"], a[href="/cadastros/voos-planejamento"]'
@@ -50,6 +154,11 @@
   var adminView = null;
   var selectedEmployeeId = null;
   var selectedPackageId = null;
+  var selectedFlightMonth = null;
+  var MONTHS_PT = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+  ];
   var periodFormOpen = false;
   var editingDates = false;
   var periodStart = "";
@@ -598,9 +707,7 @@
       adminLoading = true;
       render();
     }
-    var url = API + "/flight-planning";
-    if (selectedPackageId) url += "?packageId=" + encodeURIComponent(selectedPackageId);
-    fetch(url, { headers: authHeaders() })
+    fetch(API + "/flight-planning", { headers: authHeaders() })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (body) {
           if (!r.ok) throw new Error(body.error || "Não foi possível carregar as solicitações.");
@@ -613,15 +720,27 @@
         lastAdminJson = snap;
         adminView = view;
         enabled = !!view.enabled;
-        selectedPackageId = view.selectedPackageId || null;
+        selectedPackageId = null;
         adminLoading = false;
+        notice = "";
         syncPortal();
         render();
       })
       .catch(function (err) {
         adminLoading = false;
+        var msg = err.message || "Não foi possível carregar as solicitações.";
+        if (isAuthError(msg)) {
+          notice = {
+            ok: false,
+            text: "Sessão expirada. Dá F5 ou entra de novo — as solicitações não foram apagadas.",
+          };
+          if (adminView && adminView.requests && adminView.requests.length) {
+            render();
+            return;
+          }
+        }
         if (!quiet) {
-          adminView = { enabled: enabled, requests: [], emailText: "", error: err.message };
+          adminView = { enabled: enabled, requests: [], emailText: "", error: msg };
           render();
         }
       });
@@ -809,32 +928,32 @@
     ));
   }
 
-  function renderPackages(body, view) {
-    var packages = view.packages || [];
-    if (!packages.length) return;
+  function renderPackages(body, raw) {
+    var months = flightMonths(raw);
+    var people = {};
+    (raw.requests || []).forEach(function (req) { people[req.employeeId] = 1; });
+    var allCount = Object.keys(people).length;
+    if (!months.length && !allCount) return;
     var row = el("div", "vp-packages");
-    var allCount = typeof view.periodRequestCount === "number"
-      ? view.periodRequestCount
-      : packages.reduce(function (sum, pkg) { return sum + (pkg.requestCount || 0); }, 0);
-    var allBtn = el("button", "vp-package" + (!view.selectedPackageId ? " is-on" : ""), "Todos · " + allCount);
+    var allBtn = el("button", "vp-package" + (!selectedFlightMonth ? " is-on" : ""), "Todos · " + allCount);
     allBtn.type = "button";
     allBtn.addEventListener("click", function () {
-      if (!selectedPackageId) return;
-      selectedPackageId = null;
+      selectedFlightMonth = null;
       selectedEmployeeId = null;
-      lastAdminJson = "";
-      loadAdmin();
+      render();
     });
     row.appendChild(allBtn);
-    packages.forEach(function (pkg) {
-      var button = el("button", "vp-package" + (pkg.id === (view.selectedPackageId || selectedPackageId) ? " is-on" : ""), pkg.label + " · " + pkg.requestCount);
+    months.forEach(function (ym) {
+      var button = el(
+        "button",
+        "vp-package" + (selectedFlightMonth === ym ? " is-on" : ""),
+        monthChipLabel(ym) + " · " + monthEmployeeCount(raw, ym)
+      );
       button.type = "button";
       button.addEventListener("click", function () {
-        if (selectedPackageId === pkg.id) return;
-        selectedPackageId = pkg.id;
+        selectedFlightMonth = ym;
         selectedEmployeeId = null;
-        lastAdminJson = "";
-        loadAdmin();
+        render();
       });
       row.appendChild(button);
     });
@@ -846,9 +965,14 @@
       body.appendChild(el("p", "", "Carregando solicitações…"));
       return;
     }
-    var view = adminView || { enabled: false, requests: [], emailText: "" };
-    if (view.error) body.appendChild(el("p", "vp-err", view.error));
+    var raw = adminView || { enabled: false, requests: [], emailText: "" };
     if (notice) body.appendChild(el("p", notice.ok ? "vp-ok" : "vp-err", notice.text));
+    else if (raw.error) body.appendChild(el("p", "vp-err", raw.error));
+    if (isAuthError((notice && notice.text) || raw.error) && !(raw.requests && raw.requests.length)) {
+      body.appendChild(el("p", "", "As solicitações continuam salvas. Atualiza a página e abre Voos Planejamento de novo."));
+      return;
+    }
+    var view = viewForMonth(raw, selectedFlightMonth);
     var bar = el("div", "vp-toolbar");
     bar.appendChild(el("span", "", periodStatusText(view.period)));
     var buttons = el("div", "vp-actions");
@@ -896,7 +1020,7 @@
     bar.appendChild(buttons);
     body.appendChild(bar);
     if (periodFormOpen) renderPeriodForm(body);
-    renderPackages(body, view);
+    renderPackages(body, raw);
     renderRoster(body, view);
     if (!String(view.emailText || "").trim()) return;
     body.appendChild(el("p", "", "Texto para o e-mail"));

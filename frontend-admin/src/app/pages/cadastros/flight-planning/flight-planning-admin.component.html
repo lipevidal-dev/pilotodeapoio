@@ -68,24 +68,24 @@
     </p>
   }
 
-  @if (packages().length) {
+  @if (requests().length || packages().length) {
     <div class="package-list">
       <button
         type="button"
         class="package-chip"
-        [class.is-on]="selectedPackageId() === null"
-        (click)="openPackage(null)"
+        [class.is-on]="selectedFlightMonth() === null"
+        (click)="openFlightMonth(null)"
       >
         Todos · {{ periodRequestCount() }}
       </button>
-      @for (pkg of packages(); track pkg.id) {
+      @for (ym of flightMonths(); track ym) {
         <button
           type="button"
           class="package-chip"
-          [class.is-on]="pkg.id === selectedPackageId()"
-          (click)="openPackage(pkg.id)"
+          [class.is-on]="selectedFlightMonth() === ym"
+          (click)="openFlightMonth(ym)"
         >
-          {{ pkg.label }} · {{ pkg.requestCount }}
+          {{ monthChipLabel(ym) }} · {{ monthEmployeeCount(ym) }}
         </button>
       }
     </div>
