@@ -11,6 +11,8 @@ dist/
 build/
 .angular/
 coverage/
+__pycache__/
+*.pyc
 
 # Estrutura gerada / temporários
 estrutura.txt

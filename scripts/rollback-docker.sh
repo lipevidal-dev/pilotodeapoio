@@ -44,5 +44,10 @@ if docker image inspect piloto_apoio_admin:pre-deploy-rollback >/dev/null 2>&1; 
   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d admin
 fi
 
+if [ -f "$DEPLOY_PATH/production/stable/apply.sh" ]; then
+  echo "==> Reaplicando camada estável após rollback..."
+  bash "$DEPLOY_PATH/production/stable/apply.sh"
+fi
+
 echo "==> Rollback concluído. Teste: https://pcoordenador.com.br/api/health"
 echo "    Dados do Postgres permanecem intactos."
