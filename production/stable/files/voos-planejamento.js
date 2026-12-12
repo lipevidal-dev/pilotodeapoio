@@ -23,6 +23,18 @@
     return String(raw || "").replace(/\s+/g, " ").trim();
   }
 
+  function sortLines(lines) {
+    return (lines || []).slice().sort(function (a, b) {
+      var da = String(a.date || "");
+      var db = String(b.date || "");
+      if (da !== db) return da < db ? -1 : 1;
+      var sa = String(a.description || "");
+      var sb = String(b.description || "");
+      if (sa === sb) return 0;
+      return sa < sb ? -1 : 1;
+    });
+  }
+
   function angularMenuExists() {
     return !!document.querySelector(
       'a[href="/portal/voos-planejamento"], a[href="/cadastros/voos-planejamento"]'
@@ -263,9 +275,9 @@
   function applyPortalRequest(request) {
     if (portalDirty) return;
     if (request && Array.isArray(request.lines) && request.lines.length) {
-      portalLines = request.lines.map(function (line) {
+      portalLines = sortLines(request.lines.map(function (line) {
         return { date: line.date || "", description: line.description || "" };
-      });
+      }));
       editing = true;
     } else if (!editing) {
       portalLines = [{ date: "", description: "" }];
@@ -538,9 +550,9 @@
     submitting = true;
     var button = document.querySelector("#vp-send");
     if (button) button.disabled = true;
-    var lines = portalLines.map(function (line) {
+    var lines = sortLines(portalLines.map(function (line) {
       return { date: line.date, description: String(line.description || "").trim() };
-    });
+    }));
     var wasEditing = editing;
     fetch(API + "/portal/flight-planning/requests", {
       method: "POST",
@@ -553,11 +565,18 @@
           return body;
         });
       })
-      .then(function () {
+      .then(function (body) {
         submitting = false;
         closeConfirm();
         editing = true;
         portalDirty = false;
+        if (body && Array.isArray(body.lines) && body.lines.length) {
+          portalLines = sortLines(body.lines.map(function (line) {
+            return { date: line.date || "", description: line.description || "" };
+          }));
+        } else {
+          portalLines = lines;
+        }
         notice = {
           ok: true,
           text: wasEditing
@@ -662,7 +681,7 @@
         }
         card.appendChild(el("p", "", when));
         var lines = document.createElement("ul");
-        (request.lines || []).forEach(function (line) {
+        sortLines(request.lines || []).forEach(function (line) {
           var item = document.createElement("li");
           item.appendChild(el("span", "", formatBr(line.date)));
           item.appendChild(document.createTextNode(line.description || ""));
@@ -680,7 +699,7 @@
         var entry = el("section", "vp-record");
         entry.appendChild(el("p", "", "Concluído em " + formatSent(record.createdAt)));
         var recLines = document.createElement("ul");
-        (record.lines || []).forEach(function (line) {
+        sortLines(record.lines || []).forEach(function (line) {
           var item = document.createElement("li");
           item.appendChild(el("span", "", formatBr(line.date)));
           item.appendChild(document.createTextNode(line.description || ""));

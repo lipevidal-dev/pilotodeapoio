@@ -123,7 +123,7 @@
               }
             </p>
             <ul>
-              @for (line of request.lines; track line.date + line.description) {
+              @for (line of sortedLines(request.lines); track line.date + line.description) {
                 <li>
                   <span>{{ formatDate(line.date) }}</span>
                   {{ line.description }}
@@ -138,7 +138,7 @@
             <section class="record-entry">
               <p class="request-when">Concluído em {{ formatSentAt(record.createdAt) }}</p>
               <ul>
-                @for (line of record.lines; track line.date + line.description + record.id) {
+                @for (line of sortedLines(record.lines); track line.date + line.description + record.id) {
                   <li>
                     <span>{{ formatDate(line.date) }}</span>
                     {{ line.description }}

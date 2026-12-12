@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../../infrastructure/database/prisma-client.js";
 import {
   formatFlightPlanningEmail,
+  sortFlightPlanningLines,
   type FlightPlanningEmailRequest,
 } from "../../domain/flight-planning/flight-planning-email.js";
 import {
@@ -617,7 +618,7 @@ function normalizeLines(lines: LineInput[]): LineInput[] {
     throw new FlightPlanningInvalidError(`Envie no máximo ${MAX_LINES} linhas por solicitação.`);
   }
 
-  return lines.map((line, index) => {
+  const normalized = lines.map((line, index) => {
     const date = (line?.date ?? "").trim();
     const description = (line?.description ?? "").trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -633,6 +634,7 @@ function normalizeLines(lines: LineInput[]): LineInput[] {
     }
     return { date, description };
   });
+  return sortFlightPlanningLines(normalized);
 }
 
 export const flightPlanningUseCase = new FlightPlanningUseCase();

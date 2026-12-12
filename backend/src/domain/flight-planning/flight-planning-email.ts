@@ -18,9 +18,16 @@ function formatBrDate(iso: string): string {
   return `${day}/${month}/${year}`;
 }
 
+/** Ordem cronológica das linhas de UM colaborador. Não mistura pessoas. */
+export function sortFlightPlanningLines(lines: FlightPlanningEmailLine[]): FlightPlanningEmailLine[] {
+  return [...lines].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description),
+  );
+}
+
 /**
  * Texto único para colar no e-mail ao setor de planejamento.
- * Um bloco por colaborador, com todas as linhas que ele enviou.
+ * Um bloco por colaborador (na ordem em que cada um entrou), com as datas dele em ordem.
  */
 export function formatFlightPlanningEmail(requests: FlightPlanningEmailRequest[]): string {
   const order: string[] = [];
@@ -35,14 +42,12 @@ export function formatFlightPlanningEmail(requests: FlightPlanningEmailRequest[]
       names.set(id, request.employeeName.trim() || "Colaborador");
       order.push(id);
     }
-    const bucket = linesByEmployee.get(id)!;
-    const lines = [...request.lines].sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description));
-    bucket.push(...lines);
+    linesByEmployee.get(id)!.push(...request.lines);
   }
 
   return order
     .map((id) => {
-      const body = (linesByEmployee.get(id) ?? [])
+      const body = sortFlightPlanningLines(linesByEmployee.get(id) ?? [])
         .map(
           (line) =>
             `Data: ${formatBrDate(line.date)}\nSolicitação do voo: ${line.description.trim()}`,

@@ -6,6 +6,7 @@ import { CardModule } from 'primeng/card';
 import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import {
+  FlightPlanningLine,
   FlightPlanningPackage,
   FlightPlanningPeriod,
   FlightPlanningRecord,
@@ -229,6 +230,12 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
     const id = this.selectedEmployeeId();
     if (!id) return [];
     return this.records().filter((record) => record.employeeId === id);
+  }
+
+  sortedLines(lines: FlightPlanningLine[]): FlightPlanningLine[] {
+    return [...lines].sort(
+      (a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description),
+    );
   }
 
   formatDate(iso: string): string {
