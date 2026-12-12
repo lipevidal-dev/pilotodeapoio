@@ -63,9 +63,9 @@ scp "${SCP_OPTS[@]}" "$ROOT/scripts/deploy-remote.sh" "${REMOTE}:/tmp/deploy-rem
 
 FIX_SH="find '${DEPLOY_PATH}/scripts' -name '*.sh' -exec sed -i 's/\\r\$//' {} + 2>/dev/null; sed -i 's/\\r\$//' /tmp/deploy-remote.sh 2>/dev/null; true"
 
-echo "==> Rebuild no servidor..."
+echo "==> Publicar no servidor (sem rebuild, a menos que FORCE_REBUILD=1)..."
 ssh "${SSH_OPTS[@]}" "$REMOTE" \
-  "${FIX_SH} && chmod +x /tmp/deploy-remote.sh && DEPLOY_PATH='${DEPLOY_PATH}' APP_DOMAIN='${APP_DOMAIN:-}' sh /tmp/deploy-remote.sh '${REMOTE_ARCHIVE}'"
+  "${FIX_SH} && chmod +x /tmp/deploy-remote.sh && FORCE_REBUILD='${FORCE_REBUILD:-0}' DEPLOY_PATH='${DEPLOY_PATH}' APP_DOMAIN='${APP_DOMAIN:-}' sh /tmp/deploy-remote.sh '${REMOTE_ARCHIVE}'"
 
 echo
 echo "Deploy concluído! https://www.${APP_DOMAIN:-pcoordenador.com.br}/"

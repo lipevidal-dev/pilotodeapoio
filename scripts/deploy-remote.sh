@@ -34,10 +34,27 @@ if [ ! -f .env.prod ]; then
   fi
 fi
 
-echo "==> Rebuild e restart (produção)..."
-docker compose --env-file .env.prod -f docker-compose.prod.yml build backend admin
-docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+# Rebuild a partir do git APAGA overlays (Voos Planejamento, F4, FF, etc.).
+# Só reconstrua com FORCE_REBUILD=1 quando o git tiver o mesmo conjunto da produção.
+if [ "${FORCE_REBUILD:-0}" = "1" ]; then
+  echo "==> FORCE_REBUILD=1 — snapshot e rebuild de backend/admin..."
+  if [ -f scripts/snapshot-before-deploy.sh ]; then
+    sh scripts/snapshot-before-deploy.sh || true
+  fi
+  docker compose --env-file .env.prod -f docker-compose.prod.yml build backend admin
+else
+  echo "==> Sem rebuild. Usando as imagens já publicadas."
+fi
+
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --no-build
 
 # NÃO rodar docker image prune aqui — remove imagens anteriores necessárias para rollback.
+
+if [ -f production/stable/apply.sh ]; then
+  echo "==> Reaplicando camada estável..."
+  bash production/stable/apply.sh
+else
+  echo "AVISO: production/stable/apply.sh ausente — overlays não foram reaplicados."
+fi
 
 echo "==> Deploy concluído."

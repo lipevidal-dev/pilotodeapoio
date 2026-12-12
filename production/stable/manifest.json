@@ -1,0 +1,91 @@
+{
+  "version": "2026.12.12",
+  "frozenAt": "2026-12-12T23:15:00Z",
+  "site": "https://pcoordenador.com.br",
+  "vpsPath": "/opt/pilotodeapoiov2",
+  "note": "Camada estável da produção atual. Rebuild de admin/backend a partir do git apaga overlays e recursos que só existem na imagem. Depois de qualquer compose up, rodar production/stable/apply.sh.",
+  "images": {
+    "backendRepo": "pilotodeapoiov2-backend",
+    "adminRepo": "pilotodeapoiov2-admin",
+    "backendId": "f36742ae21b1",
+    "adminId": "503a3a66bbeb",
+    "backendDigest": "sha256:f36742ae21b1d2a5271aba994f2bc9b1c13c90557d3106d7d5b32239635a8f60",
+    "adminDigest": "sha256:503a3a66bbeb224dd43708d1aabf31711ab179b6a2bc2bf64bf85e5fb8e6d17b",
+    "createdAt": "2026-12-09T14:15:16Z",
+    "stableTag": "stable-20261212"
+  },
+  "frontendScripts": [
+    {
+      "id": "editar-funcionario",
+      "source": "files/editar-funcionario.js",
+      "dest": "editar-funcionario.js",
+      "src": "editar-funcionario.js?v=20261212"
+    },
+    {
+      "id": "layout-tabelas",
+      "source": "files/layout-tabelas.js",
+      "dest": "layout-tabelas.js",
+      "src": "layout-tabelas.js?v=20261212"
+    },
+    {
+      "id": "licencas-admin",
+      "source": "files/licencas-admin.js",
+      "dest": "licencas-admin.js",
+      "src": "licencas-admin.js?v=20261212"
+    },
+    {
+      "id": "apao-alertas",
+      "source": "files/apao-alertas.js",
+      "dest": "apao-alertas.js",
+      "src": "apao-alertas.js?v=20261212"
+    },
+    {
+      "id": "folga-4",
+      "source": "files/folga-4.js",
+      "dest": "folga-4.js",
+      "src": "folga-4.js?v=20261212"
+    },
+    {
+      "id": "folga-feriado",
+      "source": "files/folga-feriado.js",
+      "dest": "ff-display-v20261212.js",
+      "src": "ff-display-v20261212.js"
+    },
+    {
+      "id": "voos-planejamento",
+      "source": "files/voos-planejamento.js",
+      "dest": "voos-planejamento.js",
+      "src": "voos-planejamento.js?v=20261212"
+    }
+  ],
+  "backendOverlays": {
+    "flightPlanningFiles": [
+      {
+        "source": "backend-overlay/flight-planning-email.js",
+        "dest": "/app/dist/domain/flight-planning/flight-planning-email.js"
+      },
+      {
+        "source": "backend-overlay/flight-planning-period.js",
+        "dest": "/app/dist/domain/flight-planning/flight-planning-period.js"
+      },
+      {
+        "source": "backend-overlay/flight-planning-roster.js",
+        "dest": "/app/dist/domain/flight-planning/flight-planning-roster.js"
+      },
+      {
+        "source": "backend-overlay/flight-planning.use-case.js",
+        "dest": "/app/dist/application/use-cases/flight-planning.use-case.js"
+      },
+      {
+        "source": "backend-overlay/flight-planning.controller.js",
+        "dest": "/app/dist/interfaces/http/controllers/flight-planning.controller.js"
+      }
+    ],
+    "neverCopy": [
+      "require-auth.js",
+      "require-admin.js"
+    ]
+  },
+  "mustKeepInProductionDto": ["ADM", "FCF", "FA", "FANI", "CURSO_ONLINE", "REUNIAO_ASSUNTOS", "FOLGA"],
+  "mustAddInProductionDto": ["F4", "FF"]
+}

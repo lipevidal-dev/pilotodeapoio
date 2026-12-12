@@ -2,6 +2,20 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
+## [2026.12.12] — 2026-12-12
+
+Congelamento da produção em https://pcoordenador.com.br.
+
+### Adicionado
+
+- Camada estável em `production/stable/` (manifesto, apply, verify)
+- Reaplica automática após deploy/rollback: Voos Planejamento, F4, FF, alertas APAO, editar funcionário, tabelas, licencasadmin, rotas `/flight-planning`
+- Tags Docker `piloto_apoio_*:stable-20261212`
+
+### Alterado
+
+- Deploy remoto **não reconstrói** imagens por padrão (`FORCE_REBUILD=1` para exceção)
+
 ## [1.0.0] — 2026-06-30
 
 Release principal de backup — motor NEXT, admin operacional e escala visual.

@@ -6,7 +6,10 @@
 
 - The live product runs on **https://www.pcoordenador.com.br** (VPS `/opt/pilotodeapoiov2`).
 - Branch `clean-motor-reset` is **not** a full mirror of production (portal, trocas, férias pendentes, etc. are richer on the VPS).
-- Prefer **targeted SCP + `docker compose --env-file .env.prod -f docker-compose.prod.yml build <service>` + `up -d`**. Never wipe VPS files with a full sync from this branch.
+- **Versão estável 2026.12.12:** imagens `piloto_apoio_backend:stable-20261212` / `piloto_apoio_admin:stable-20261212`. Lista canônica em `production/stable/manifest.json`. Depois de qualquer `compose up`, `bash production/stable/apply.sh`.
+- **Não reconstruir** `admin`/`backend` por padrão. Rebuild a partir do git apaga Voos Planejamento, F4, FF, alertas APAO e rotas `/flight-planning`. Exceção: `FORCE_REBUILD=1`, e mesmo assim o apply estável roda em seguida.
+- Nunca overlay do `dist` inteiro. Nunca copiar `require-auth.js` / `require-admin.js` dos hotpatches.
+- Prefer **targeted SCP + apply-stable**. Never wipe VPS files with a full sync from this branch.
 
 ### Férias no portal (produção)
 

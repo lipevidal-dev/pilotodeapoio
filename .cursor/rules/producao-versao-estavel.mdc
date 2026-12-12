@@ -1,0 +1,23 @@
+---
+description: Produção pcoordenador — versão estável 2026.12.12, nunca dropar overlays
+alwaysApply: true
+---
+
+# Produção — versão estável
+
+Site: https://pcoordenador.com.br — VPS `/opt/pilotodeapoiov2`.
+
+A imagem Docker de produção é **mais rica** que o git. Rebuild de `admin` ou `backend` a partir desta branch apaga menus e overlays.
+
+## Obrigatório
+
+- Lista canônica: `production/stable/manifest.json`
+- Depois de qualquer `docker compose up` em produção: `bash production/stable/apply.sh`
+- Deploy padrão **não reconstrói** imagem (`FORCE_REBUILD=1` é exceção)
+- Nunca overlay do `dist` inteiro do backend
+- Nunca copiar `require-auth.js` / `require-admin.js` dos hotpatches
+- Nunca escrever teste de alocação em colaborador real (Cesar, Fredy, etc.)
+
+## O que a camada estável recolocou
+
+Voos Planejamento (admin/colaborador/mobile), F4, FF, alertas APAO, editar funcionário, layout de tabelas, licencasadmin, rotas `/flight-planning`.
