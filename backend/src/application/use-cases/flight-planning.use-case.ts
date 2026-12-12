@@ -17,6 +17,7 @@ import {
   monthOfIsoDate,
   periodWindowStatus,
   saoPauloDateKey,
+  selectFlightPlanningScope,
   MAX_FLIGHT_PLANNING_MONTHS,
 } from "../../domain/flight-planning/flight-planning-period.js";
 
@@ -215,6 +216,7 @@ export class FlightPlanningUseCase {
     period: FlightPlanningPeriodView | null;
     packages: FlightPlanningPackageView[];
     selectedPackageId: string | null;
+    periodRequestCount: number;
     requests: FlightPlanningEmailRequest[];
     emailText: string;
     roster: FlightPlanningRosterEntry[];
@@ -312,12 +314,13 @@ export class FlightPlanningUseCase {
       requestCount: counts.get(row.id) ?? 0,
     }));
     const active = periods.find((row) => row.closedAt == null) ?? null;
-    const selected = this.pickPackage(packageId, packages, today);
-    if (packageId && !selected) {
+    const scope = selectFlightPlanningScope(packageId, packages, active?.id ?? null);
+    if (packageId && !scope.selectedId) {
       throw new FlightPlanningInvalidError("Pacote não encontrado.");
     }
+    const scoped = new Set(scope.packageIds);
     const requests = rows
-      .filter((row) => !selected || row.packageId === selected.id)
+      .filter((row) => scoped.has(row.packageId ?? ""))
       .map((row) => mapRequestRow(row, linesByRequest.get(row.id) ?? []));
     const roster = buildFlightPlanningRoster(
       employees,
@@ -325,8 +328,11 @@ export class FlightPlanningUseCase {
     );
     const requestedCount = roster.filter((row) => row.requested).length;
     const period = active ? periodView(active, today) : null;
+    const periodPackageIds = new Set(
+      packages.filter((row) => row.periodId === active?.id).map((row) => row.id),
+    );
     const records = recordRows
-      .filter((row) => !selected || row.packageId === selected.id)
+      .filter((row) => scoped.has(row.packageId ?? ""))
       .map((row) => ({
         id: row.id,
         requestId: row.requestId,
@@ -340,7 +346,8 @@ export class FlightPlanningUseCase {
       enabled: period?.status === "open",
       period,
       packages: packageViews,
-      selectedPackageId: selected?.id ?? null,
+      selectedPackageId: scope.selectedId,
+      periodRequestCount: rows.filter((row) => periodPackageIds.has(row.packageId ?? "")).length,
       requests,
       emailText: formatFlightPlanningEmail(requests),
       roster,

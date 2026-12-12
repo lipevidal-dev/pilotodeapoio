@@ -53,6 +53,7 @@ export interface FlightPlanningAdminView {
   period: FlightPlanningPeriod | null;
   packages: FlightPlanningPackage[];
   selectedPackageId: string | null;
+  periodRequestCount?: number;
   requests: FlightPlanningRequest[];
   emailText: string;
   roster: FlightPlanningRosterEntry[];

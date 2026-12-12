@@ -613,7 +613,7 @@
         lastAdminJson = snap;
         adminView = view;
         enabled = !!view.enabled;
-        if (view.selectedPackageId) selectedPackageId = view.selectedPackageId;
+        selectedPackageId = view.selectedPackageId || null;
         adminLoading = false;
         syncPortal();
         render();
@@ -813,6 +813,19 @@
     var packages = view.packages || [];
     if (!packages.length) return;
     var row = el("div", "vp-packages");
+    var allCount = typeof view.periodRequestCount === "number"
+      ? view.periodRequestCount
+      : packages.reduce(function (sum, pkg) { return sum + (pkg.requestCount || 0); }, 0);
+    var allBtn = el("button", "vp-package" + (!view.selectedPackageId ? " is-on" : ""), "Todos · " + allCount);
+    allBtn.type = "button";
+    allBtn.addEventListener("click", function () {
+      if (!selectedPackageId) return;
+      selectedPackageId = null;
+      selectedEmployeeId = null;
+      lastAdminJson = "";
+      loadAdmin();
+    });
+    row.appendChild(allBtn);
     packages.forEach(function (pkg) {
       var button = el("button", "vp-package" + (pkg.id === (view.selectedPackageId || selectedPackageId) ? " is-on" : ""), pkg.label + " · " + pkg.requestCount);
       button.type = "button";

@@ -4,6 +4,7 @@ import {
   monthsTouched,
   periodWindowStatus,
   saoPauloDateKey,
+  selectFlightPlanningScope,
 } from "../domain/flight-planning/flight-planning-period.js";
 
 describe("meses do período de Voos Planejamento", () => {
@@ -22,5 +23,21 @@ describe("meses do período de Voos Planejamento", () => {
     expect(periodWindowStatus("2026-11-15", "2026-11-01", "2027-01-12", false)).toBe("open");
     expect(periodWindowStatus("2026-11-15", "2026-11-01", "2027-01-12", true)).toBe("closed");
     expect(periodWindowStatus("2027-01-13", "2026-11-01", "2027-01-12", false)).toBe("closed");
+  });
+
+  it("sem pacote escolhido junta o período aberto, não só o mês atual", () => {
+    const packages = [
+      { id: "nov-old", periodId: "closed" },
+      { id: "nov", periodId: "open" },
+      { id: "dez", periodId: "open" },
+    ];
+    expect(selectFlightPlanningScope(undefined, packages, "open")).toEqual({
+      selectedId: null,
+      packageIds: ["nov", "dez"],
+    });
+    expect(selectFlightPlanningScope("dez", packages, "open")).toEqual({
+      selectedId: "dez",
+      packageIds: ["dez"],
+    });
   });
 });

@@ -36,6 +36,7 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
   readonly period = signal<FlightPlanningPeriod | null>(null);
   readonly packages = signal<FlightPlanningPackage[]>([]);
   readonly selectedPackageId = signal<string | null>(null);
+  readonly periodRequestCount = signal(0);
   readonly periodForm = signal(false);
   readonly editingDates = signal(false);
   periodStart = '';
@@ -80,6 +81,10 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
         this.period.set(view.period ?? null);
         this.packages.set(view.packages ?? []);
         this.selectedPackageId.set(view.selectedPackageId ?? null);
+        this.periodRequestCount.set(
+          view.periodRequestCount ??
+            (view.packages ?? []).reduce((sum, pkg) => sum + (pkg.requestCount ?? 0), 0),
+        );
         this.requests.set(view.requests);
         this.records.set(view.records ?? []);
         this.roster.set(view.roster ?? []);
@@ -185,8 +190,9 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
     });
   }
 
-  openPackage(packageId: string): void {
+  openPackage(packageId: string | null): void {
     this.selectedEmployeeId.set(null);
+    this.selectedPackageId.set(packageId);
     this.reload(packageId);
   }
 

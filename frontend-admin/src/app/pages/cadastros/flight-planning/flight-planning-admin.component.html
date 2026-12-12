@@ -70,6 +70,14 @@
 
   @if (packages().length) {
     <div class="package-list">
+      <button
+        type="button"
+        class="package-chip"
+        [class.is-on]="selectedPackageId() === null"
+        (click)="openPackage(null)"
+      >
+        Todos · {{ periodRequestCount() }}
+      </button>
       @for (pkg of packages(); track pkg.id) {
         <button
           type="button"
