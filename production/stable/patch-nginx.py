@@ -19,7 +19,7 @@ ANCHOR = "    # Cache para assets com hash no nome"
 def patch(conf_path: Path) -> str:
     text = conf_path.read_text(encoding="utf-8")
     if "voos-planejamento(?:-v" in text or "voos-planejamento(?:-v[\\w]+)?" in text:
-        print("nginx.conf already had overlay no-cache v14")
+        print("nginx.conf already had overlay no-cache v*")
         return "unchanged"
     old = (
         'location ~* ^/(voos-planejamento|editar-funcionario|layout-tabelas|'

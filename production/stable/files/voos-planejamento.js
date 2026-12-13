@@ -1,6 +1,6 @@
 (function () {
-  if (window.__vpOverlayV14) return;
-  window.__vpOverlayV14 = true;
+  if (window.__vpOverlayV15) return;
+  window.__vpOverlayV15 = true;
 
   var API = "/api";
   var MARK = "vp-menu";
@@ -16,19 +16,11 @@
   }
 
   function readStoredToken() {
-    var keys = ["escala_auth_token", "token", "authToken", "access_token", "jwt"];
-    var stores = [];
-    try { stores.push(sessionStorage); } catch (e) {}
-    try { stores.push(localStorage); } catch (e) {}
-    for (var s = 0; s < stores.length; s++) {
-      for (var k = 0; k < keys.length; k++) {
-        try {
-          var v = stores[s].getItem(keys[k]);
-          if (v) return v;
-        } catch (e) {}
-      }
+    try {
+      return sessionStorage.getItem("escala_auth_token") || localStorage.getItem("escala_auth_token");
+    } catch (e) {
+      return null;
     }
-    return null;
   }
 
   function token() {
@@ -245,6 +237,7 @@
   var lastAdminJson = "";
   var mode = null;
   var notice = "";
+  var authBlocked = false;
   var adminPollId = null;
   var adminWs = null;
 
@@ -782,21 +775,23 @@
         enabled = !!view.enabled;
         selectedPackageId = null;
         adminLoading = false;
+        authBlocked = false;
         notice = "";
         syncPortal();
         render();
       })
       .catch(function (err) {
         var msg = (err && err.message) || "Não foi possível carregar as solicitações.";
-        if (isAuthError(msg) && attempt < 10) {
+        if (isAuthError(msg) && attempt < 12) {
           setTimeout(function () { loadAdmin(quiet, attempt + 1); }, 400);
           return;
         }
         adminLoading = false;
         if (isAuthError(msg)) {
+          authBlocked = true;
           notice = {
             ok: false,
-            text: "Não consegui ler as solicitações com esta sessão. Dá F5 (ou entra de novo). Nada foi apagado.",
+            text: "Sua sessão expirou. Clique em Sair, entre de novo e abra Voos Planejamento. Nada foi apagado.",
           };
           render();
           return;
@@ -1020,8 +1015,8 @@
     var raw = adminView || { enabled: false, requests: [], emailText: "" };
     if (notice) body.appendChild(el("p", notice.ok ? "vp-ok" : "vp-err", notice.text));
     else if (raw.error) body.appendChild(el("p", "vp-err", raw.error));
-    if (isAuthError((notice && notice.text) || raw.error) && !(raw.requests && raw.requests.length)) {
-      body.appendChild(el("p", "", "As solicitações continuam salvas. Atualiza a página e abre Voos Planejamento de novo."));
+    if (authBlocked && !(raw.requests && raw.requests.length)) {
+      body.appendChild(el("p", "", "Os pedidos continuam no banco. Não feche só o modal: saia da conta e entre de novo."));
       return;
     }
     var view = viewForMonth(raw, selectedFlightMonth);

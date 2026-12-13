@@ -13,7 +13,7 @@ docker cp "$ADMIN_CID:/usr/share/nginx/html/index.html" "$INDEX"
 fail() { echo "FALHA: $*" >&2; exit 1; }
 
 grep -q "escala-stable:${VERSION}" "$INDEX" || fail "marcador escala-stable ausente no index.html"
-grep -q "voos-planejamento-v14.js" "$INDEX" || fail "voos-planejamento-v14.js ausente"
+grep -q "voos-planejamento-v15.js" "$INDEX" || fail "voos-planejamento-v15.js ausente"
 grep -q "ff-display-v${VERSION//./}.js" "$INDEX" || fail "ff-display ausente"
 grep -q "folga-4.js?v=${VERSION//./}" "$INDEX" || fail "folga-4.js ausente"
 grep -q "apao-alertas.js?v=${VERSION//./}" "$INDEX" || fail "apao-alertas.js ausente"
@@ -28,7 +28,7 @@ for src in \
   "apao-alertas.js?v=${VERSION//./}" \
   "folga-4.js?v=${VERSION//./}" \
   "ff-display-v${VERSION//./}.js" \
-  "voos-planejamento-v14.js"
+  "voos-planejamento-v15.js"
 do
   curl -fsS "http://127.0.0.1:8080/${src}" >/dev/null || fail "HTTP 8080 não serviu $src"
 done

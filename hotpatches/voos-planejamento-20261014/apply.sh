@@ -7,7 +7,7 @@ BACKUP_DIR="$ROOT/hotpatch-backup/voos-planejamento-20261014"
 ADMIN_CID="${ADMIN_CONTAINER:-piloto_apoio_admin}"
 BACKEND_CID="${BACKEND_CONTAINER:-piloto_apoio_backend}"
 DB_CID="${DB_CONTAINER:-piloto_apoio_db}"
-VERSION="${VERSION:-14}"
+VERSION="${VERSION:-15}"
 WORKDIR=$(mktemp -d)
 trap 'rm -rf "$WORKDIR"' EXIT
 

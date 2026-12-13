@@ -43,7 +43,7 @@ docker cp "$HERE/files/licencas-admin.js" "$ADMIN_CID:/usr/share/nginx/html/lice
 docker cp "$HERE/files/apao-alertas.js" "$ADMIN_CID:/usr/share/nginx/html/apao-alertas.js"
 docker cp "$HERE/files/folga-4.js" "$ADMIN_CID:/usr/share/nginx/html/folga-4.js"
 docker cp "$HERE/files/folga-feriado.js" "$ADMIN_CID:/usr/share/nginx/html/ff-display-v${VERSION//./}.js"
-docker cp "$HERE/files/voos-planejamento.js" "$ADMIN_CID:/usr/share/nginx/html/voos-planejamento-v14.js"
+docker cp "$HERE/files/voos-planejamento.js" "$ADMIN_CID:/usr/share/nginx/html/voos-planejamento-v15.js"
 docker cp "$HERE/files/voos-planejamento.js" "$ADMIN_CID:/usr/share/nginx/html/voos-planejamento.js"
 docker cp "$WORKDIR/index.html" "$ADMIN_CID:/usr/share/nginx/html/index.html"
 
