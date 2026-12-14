@@ -7,11 +7,11 @@ index = Path(sys.argv[1] if len(sys.argv) > 1 else "/usr/share/nginx/html/index.
 version = sys.argv[2] if len(sys.argv) > 2 else "8"
 
 text = index.read_text(encoding="utf-8")
-tag = f'<script src="voos-planejamento.js?v={version}"></script>'
+tag = f'<script src="voos-planejamento-v{version}.js"></script>'
 
-if "voos-planejamento.js" in text:
+if "voos-planejamento" in text:
     text = re.sub(
-        r'<script[^>]*src="/?voos-planejamento\.js(?:\?v=\d+)?"[^>]*></script>',
+        r'<script[^>]*src="/?voos-planejamento(?:-v[\w]+)?\.js(?:\?v=[^"]*)?"[^>]*></script>',
         tag,
         text,
     )
@@ -21,4 +21,4 @@ else:
     raise SystemExit("index.html sem </body>")
 
 index.write_text(text, encoding="utf-8")
-print(f"index.html patched with voos-planejamento.js?v={version}")
+print(f"index.html patched with voos-planejamento-v{version}.js")

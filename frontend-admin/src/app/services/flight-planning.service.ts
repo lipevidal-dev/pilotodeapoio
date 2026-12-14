@@ -14,6 +14,8 @@ export interface FlightPlanningRequest {
   employeeName: string;
   createdAt: string;
   updatedAt?: string;
+  seniorityNumber?: number | null;
+  employeeType?: string;
   lines: FlightPlanningLine[];
 }
 
@@ -53,6 +55,7 @@ export interface FlightPlanningAdminView {
   period: FlightPlanningPeriod | null;
   packages: FlightPlanningPackage[];
   selectedPackageId: string | null;
+  periodRequestCount?: number;
   requests: FlightPlanningRequest[];
   emailText: string;
   roster: FlightPlanningRosterEntry[];

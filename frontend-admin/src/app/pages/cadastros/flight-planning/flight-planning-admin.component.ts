@@ -6,6 +6,7 @@ import { CardModule } from 'primeng/card';
 import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import {
+  FlightPlanningLine,
   FlightPlanningPackage,
   FlightPlanningPeriod,
   FlightPlanningRecord,
@@ -35,6 +36,8 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
   readonly period = signal<FlightPlanningPeriod | null>(null);
   readonly packages = signal<FlightPlanningPackage[]>([]);
   readonly selectedPackageId = signal<string | null>(null);
+  readonly selectedFlightMonth = signal<string | null>(null);
+  readonly periodRequestCount = signal(0);
   readonly periodForm = signal(false);
   readonly editingDates = signal(false);
   periodStart = '';
@@ -79,6 +82,10 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
         this.period.set(view.period ?? null);
         this.packages.set(view.packages ?? []);
         this.selectedPackageId.set(view.selectedPackageId ?? null);
+        this.periodRequestCount.set(
+          view.periodRequestCount ??
+            (view.packages ?? []).reduce((sum, pkg) => sum + (pkg.requestCount ?? 0), 0),
+        );
         this.requests.set(view.requests);
         this.records.set(view.records ?? []);
         this.roster.set(view.roster ?? []);
@@ -184,9 +191,54 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
     });
   }
 
-  openPackage(packageId: string): void {
+  openPackage(packageId: string | null): void {
     this.selectedEmployeeId.set(null);
+    this.selectedPackageId.set(packageId);
     this.reload(packageId);
+  }
+
+  openFlightMonth(ym: string | null): void {
+    this.selectedEmployeeId.set(null);
+    this.selectedFlightMonth.set(ym);
+  }
+
+  flightMonths(): string[] {
+    const seen = new Set<string>();
+    for (const request of this.requests()) {
+      for (const line of request.lines) {
+        const ym = line.date.slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(ym)) seen.add(ym);
+      }
+    }
+    return [...seen].sort();
+  }
+
+  monthChipLabel(ym: string): string {
+    const months = [
+      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+    ];
+    const [, month] = ym.split('-').map(Number);
+    return `${months[(month ?? 1) - 1]}/${ym.slice(0, 4)}`;
+  }
+
+  monthEmployeeCount(ym: string): number {
+    const ids = new Set<string>();
+    for (const request of this.requests()) {
+      if (request.lines.some((line) => line.date.slice(0, 7) === ym)) ids.add(request.employeeId);
+    }
+    return ids.size;
+  }
+
+  visibleRequests(): FlightPlanningRequest[] {
+    const ym = this.selectedFlightMonth();
+    if (!ym) return this.requests();
+    return this.requests()
+      .map((request) => ({
+        ...request,
+        lines: request.lines.filter((line) => line.date.slice(0, 7) === ym),
+      }))
+      .filter((request) => request.lines.length > 0);
   }
 
   async copyRequests(): Promise<void> {
@@ -218,7 +270,7 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
   selectedRequests(): FlightPlanningRequest[] {
     const id = this.selectedEmployeeId();
     if (!id) return [];
-    return this.requests().filter((request) => request.employeeId === id);
+    return this.visibleRequests().filter((request) => request.employeeId === id);
   }
 
   selectedName(): string {
@@ -229,6 +281,12 @@ export class FlightPlanningAdminComponent implements OnInit, OnDestroy {
     const id = this.selectedEmployeeId();
     if (!id) return [];
     return this.records().filter((record) => record.employeeId === id);
+  }
+
+  sortedLines(lines: FlightPlanningLine[]): FlightPlanningLine[] {
+    return [...lines].sort(
+      (a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description),
+    );
   }
 
   formatDate(iso: string): string {

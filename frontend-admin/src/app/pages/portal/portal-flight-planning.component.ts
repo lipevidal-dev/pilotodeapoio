@@ -11,6 +11,12 @@ interface DraftLine {
   description: string;
 }
 
+function sortDraftLines(lines: DraftLine[]): DraftLine[] {
+  return [...lines].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description),
+  );
+}
+
 @Component({
   selector: 'app-portal-flight-planning',
   standalone: true,
@@ -37,7 +43,9 @@ export class PortalFlightPlanningComponent implements OnInit {
         this.enabled.set(status.enabled);
         const request = status.request;
         if (request?.lines?.length) {
-          this.lines = request.lines.map((line) => ({ date: line.date, description: line.description }));
+          this.lines = sortDraftLines(
+            request.lines.map((line) => ({ date: line.date, description: line.description })),
+          );
           this.editing.set(true);
         }
         this.loading.set(false);
@@ -81,13 +89,18 @@ export class PortalFlightPlanningComponent implements OnInit {
     this.submitting.set(true);
     this.errorMessage.set(null);
     this.flightPlanning
-      .submit(this.lines.map((line) => ({ date: line.date, description: line.description.trim() })))
+      .submit(sortDraftLines(this.lines.map((line) => ({ date: line.date, description: line.description.trim() }))))
       .subscribe({
-        next: () => {
+        next: (created) => {
           this.submitting.set(false);
           this.confirmOpen.set(false);
           const wasEditing = this.editing();
           this.editing.set(true);
+          if (created?.lines?.length) {
+            this.lines = sortDraftLines(
+              created.lines.map((line) => ({ date: line.date, description: line.description })),
+            );
+          }
           this.successMessage.set(
             wasEditing
               ? 'Solicitação atualizada. O administrador já vê a alteração.'

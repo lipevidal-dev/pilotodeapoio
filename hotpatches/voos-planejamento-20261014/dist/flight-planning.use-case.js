@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../infrastructure/database/prisma-client.js";
-import { formatFlightPlanningEmail, } from "../../domain/flight-planning/flight-planning-email.js";
+import { formatFlightPlanningEmail, sortFlightPlanningLines, } from "../../domain/flight-planning/flight-planning-email.js";
 import { buildFlightPlanningRoster, } from "../../domain/flight-planning/flight-planning-roster.js";
-import { flightPlanningMonthLabel, isIsoDate, monthsTouched, monthOfIsoDate, periodWindowStatus, saoPauloDateKey, MAX_FLIGHT_PLANNING_MONTHS, } from "../../domain/flight-planning/flight-planning-period.js";
+import { flightPlanningMonthLabel, isIsoDate, monthsTouched, monthOfIsoDate, periodWindowStatus, saoPauloDateKey, selectFlightPlanningScope, MAX_FLIGHT_PLANNING_MONTHS, } from "../../domain/flight-planning/flight-planning-period.js";
 export const FLIGHT_PLANNING_CONFIG_KEY = "flight_planning_enabled";
 const MAX_LINES = 40;
 const MAX_DESCRIPTION = 400;
@@ -43,6 +43,8 @@ function mapRequestRow(row, lines) {
         employeeName: row.employeeName,
         createdAt: asIso(row.createdAt),
         updatedAt: asIso(updatedAt),
+        seniorityNumber: row.seniorityNumber == null ? null : Number(row.seniorityNumber),
+        employeeType: row.employeeType ?? undefined,
         lines,
     };
 }
@@ -141,7 +143,9 @@ export class FlightPlanningUseCase {
                emp.name AS "employeeName",
                req.created_at AS "createdAt",
                COALESCE(req.updated_at, req.created_at) AS "updatedAt",
-               req.package_id AS "packageId"
+               req.package_id AS "packageId",
+               emp.seniority_number AS "seniorityNumber",
+               emp.type::text AS "employeeType"
         FROM flight_planning_requests req
         JOIN "Employee" emp ON emp.id = req.employee_id
         ORDER BY req.created_at ASC
@@ -191,18 +195,20 @@ export class FlightPlanningUseCase {
             requestCount: counts.get(row.id) ?? 0,
         }));
         const active = periods.find((row) => row.closedAt == null) ?? null;
-        const selected = this.pickPackage(packageId, packages, today);
-        if (packageId && !selected) {
+        const scope = selectFlightPlanningScope(packageId, packages, active?.id ?? null);
+        if (packageId && !scope.selectedId) {
             throw new FlightPlanningInvalidError("Pacote não encontrado.");
         }
+        const scoped = new Set(scope.packageIds);
         const requests = rows
-            .filter((row) => !selected || row.packageId === selected.id)
+            .filter((row) => scoped.has(row.packageId ?? ""))
             .map((row) => mapRequestRow(row, linesByRequest.get(row.id) ?? []));
         const roster = buildFlightPlanningRoster(employees, requests.map((request) => request.employeeId));
         const requestedCount = roster.filter((row) => row.requested).length;
         const period = active ? periodView(active, today) : null;
+        const periodPackageIds = new Set(packages.filter((row) => row.periodId === active?.id).map((row) => row.id));
         const records = recordRows
-            .filter((row) => !selected || row.packageId === selected.id)
+            .filter((row) => scoped.has(row.packageId ?? ""))
             .map((row) => ({
             id: row.id,
             requestId: row.requestId,
@@ -216,7 +222,8 @@ export class FlightPlanningUseCase {
             enabled: period?.status === "open",
             period,
             packages: packageViews,
-            selectedPackageId: selected?.id ?? null,
+            selectedPackageId: scope.selectedId,
+            periodRequestCount: rows.filter((row) => periodPackageIds.has(row.packageId ?? "")).length,
             requests,
             emailText: formatFlightPlanningEmail(requests),
             roster,
@@ -335,7 +342,9 @@ export class FlightPlanningUseCase {
              emp.name AS "employeeName",
              req.created_at AS "createdAt",
              COALESCE(req.updated_at, req.created_at) AS "updatedAt",
-             req.package_id AS "packageId"
+             req.package_id AS "packageId",
+             emp.seniority_number AS "seniorityNumber",
+             emp.type::text AS "employeeType"
       FROM flight_planning_requests req
       JOIN "Employee" emp ON emp.id = req.employee_id
       JOIN flight_planning_packages pkg ON pkg.id = req.package_id
@@ -469,7 +478,7 @@ function normalizeLines(lines) {
     if (lines.length > MAX_LINES) {
         throw new FlightPlanningInvalidError(`Envie no máximo ${MAX_LINES} linhas por solicitação.`);
     }
-    return lines.map((line, index) => {
+    const normalized = lines.map((line, index) => {
         const date = (line?.date ?? "").trim();
         const description = (line?.description ?? "").trim();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -483,6 +492,7 @@ function normalizeLines(lines) {
         }
         return { date, description };
     });
+    return sortFlightPlanningLines(normalized);
 }
 export const flightPlanningUseCase = new FlightPlanningUseCase();
 //# sourceMappingURL=flight-planning.use-case.js.map

@@ -1,14 +1,61 @@
 (function () {
+  if (window.__vpOverlayV16) return;
+  window.__vpOverlayV16 = true;
+
   var API = "/api";
   var MARK = "vp-menu";
+  var capturedToken = null;
 
-  function token() {
+  function rememberToken(value) {
+    var raw = String(value || "").replace(/^Bearer\s+/i, "").trim();
+    if (!raw || raw === "null" || raw === "undefined") return;
+    capturedToken = raw;
+    try {
+      sessionStorage.setItem("escala_auth_token", raw);
+    } catch (e) {}
+  }
+
+  function readStoredToken() {
     try {
       return sessionStorage.getItem("escala_auth_token") || localStorage.getItem("escala_auth_token");
     } catch (e) {
       return null;
     }
   }
+
+  function token() {
+    if (capturedToken) return capturedToken;
+    var stored = readStoredToken();
+    if (stored) rememberToken(stored);
+    return capturedToken;
+  }
+
+  (function hookAngularAuth() {
+    var proto = XMLHttpRequest.prototype;
+    var origSet = proto.setRequestHeader;
+    proto.setRequestHeader = function (name, value) {
+      if (String(name).toLowerCase() === "authorization") rememberToken(value);
+      return origSet.apply(this, arguments);
+    };
+    if (!window.fetch) return;
+    var origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        var headers = init && init.headers;
+        if (headers) {
+          if (typeof headers.get === "function") {
+            rememberToken(headers.get("Authorization") || headers.get("authorization"));
+          } else {
+            rememberToken(headers.Authorization || headers.authorization);
+          }
+        }
+        if (input && input.headers && typeof input.headers.get === "function") {
+          rememberToken(input.headers.get("Authorization") || input.headers.get("authorization"));
+        }
+      } catch (e) {}
+      return origFetch.apply(this, arguments);
+    };
+  })();
 
   function authHeaders() {
     var t = token();
@@ -17,10 +64,163 @@
       : { "Content-Type": "application/json" };
   }
 
+  function apiRequest(method, path, body) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open(method, API + path, true);
+      var headers = authHeaders();
+      Object.keys(headers).forEach(function (key) {
+        xhr.setRequestHeader(key, headers[key]);
+      });
+      xhr.onload = function () {
+        var data = {};
+        try {
+          data = JSON.parse(xhr.responseText || "{}");
+        } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(data.error || ("Falha " + xhr.status)));
+      };
+      xhr.onerror = function () {
+        reject(new Error("Falha de rede"));
+      };
+      xhr.send(body ? JSON.stringify(body) : null);
+    });
+  }
+
   function textOf(el) {
     var span = el.querySelector("span");
     var raw = span ? span.textContent : el.textContent;
     return String(raw || "").replace(/\s+/g, " ").trim();
+  }
+
+  function sortLines(lines) {
+    return (lines || []).slice().sort(function (a, b) {
+      var da = String(a.date || "");
+      var db = String(b.date || "");
+      if (da !== db) return da < db ? -1 : 1;
+      var sa = String(a.description || "");
+      var sb = String(b.description || "");
+      if (sa === sb) return 0;
+      return sa < sb ? -1 : 1;
+    });
+  }
+
+  function isAuthError(msg) {
+    return /token|autentica|expirad|unauthorized|401/i.test(String(msg || ""));
+  }
+
+  function monthKey(date) {
+    return String(date || "").slice(0, 7);
+  }
+
+  function monthChipLabel(ym) {
+    var p = String(ym || "").split("-");
+    var name = MONTHS_PT[Number(p[1]) - 1];
+    return name ? name + "/" + p[0] : ym;
+  }
+
+  function typeRank(type) {
+    var t = String(type || "PAO").toUpperCase();
+    if (t === "PAO") return 0;
+    if (t === "APAO") return 1;
+    return 2;
+  }
+
+  function formatEmail(requests) {
+    var order = [];
+    var names = {};
+    var types = {};
+    var sen = {};
+    var bucket = {};
+    (requests || []).forEach(function (req) {
+      var id = req.employeeId;
+      if (!bucket[id]) {
+        bucket[id] = [];
+        names[id] = String(req.employeeName || "Colaborador").trim() || "Colaborador";
+        types[id] = req.employeeType || "PAO";
+        sen[id] = req.seniorityNumber;
+        order.push(id);
+      }
+      bucket[id] = bucket[id].concat(req.lines || []);
+    });
+    order.sort(function (a, b) {
+      var byType = typeRank(types[a]) - typeRank(types[b]);
+      if (byType) return byType;
+      var sa = sen[a] == null ? 1e9 : Number(sen[a]);
+      var sb = sen[b] == null ? 1e9 : Number(sen[b]);
+      if (sa !== sb) return sa - sb;
+      return names[a].localeCompare(names[b], "pt-BR");
+    });
+    return order
+      .map(function (id) {
+        var body = sortLines(bucket[id])
+          .map(function (line) {
+            return "Data: " + formatBr(line.date) + "\nSolicitação do voo: " + String(line.description || "").trim();
+          })
+          .join("\n\n");
+        return names[id] + " solicita:\n" + body;
+      })
+      .join("\n\n");
+  }
+
+  function flightMonths(view) {
+    var seen = {};
+    var keys = [];
+    (view.requests || []).forEach(function (req) {
+      (req.lines || []).forEach(function (line) {
+        var ym = monthKey(line.date);
+        if (/^\d{4}-\d{2}$/.test(ym) && !seen[ym]) {
+          seen[ym] = 1;
+          keys.push(ym);
+        }
+      });
+    });
+    keys.sort();
+    return keys;
+  }
+
+  function monthEmployeeCount(view, ym) {
+    var ids = {};
+    (view.requests || []).forEach(function (req) {
+      var has = (req.lines || []).some(function (line) { return monthKey(line.date) === ym; });
+      if (has) ids[req.employeeId] = 1;
+    });
+    return Object.keys(ids).length;
+  }
+
+  function viewForMonth(view, ym) {
+    if (!view) return view;
+    if (!ym) {
+      return Object.assign({}, view, { emailText: formatEmail(view.requests || []) });
+    }
+    var requests = (view.requests || [])
+      .map(function (req) {
+        return Object.assign({}, req, {
+          lines: (req.lines || []).filter(function (line) { return monthKey(line.date) === ym; }),
+        });
+      })
+      .filter(function (req) { return req.lines.length; });
+    var wanted = {};
+    requests.forEach(function (req) { wanted[req.employeeId] = 1; });
+    var roster = (view.roster || []).map(function (row) {
+      return Object.assign({}, row, { requested: !!wanted[row.employeeId] });
+    });
+    var requestedCount = roster.filter(function (row) { return row.requested; }).length;
+    var records = (view.records || [])
+      .map(function (rec) {
+        return Object.assign({}, rec, {
+          lines: (rec.lines || []).filter(function (line) { return monthKey(line.date) === ym; }),
+        });
+      })
+      .filter(function (rec) { return rec.lines.length; });
+    return Object.assign({}, view, {
+      requests: requests,
+      records: records,
+      roster: roster,
+      requestedCount: requestedCount,
+      pendingCount: roster.length - requestedCount,
+      emailText: formatEmail(requests),
+    });
   }
 
   function angularMenuExists() {
@@ -38,6 +238,11 @@
   var adminView = null;
   var selectedEmployeeId = null;
   var selectedPackageId = null;
+  var selectedFlightMonth = null;
+  var MONTHS_PT = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+  ];
   var periodFormOpen = false;
   var editingDates = false;
   var periodStart = "";
@@ -46,6 +251,7 @@
   var lastAdminJson = "";
   var mode = null;
   var notice = "";
+  var authBlocked = false;
   var adminPollId = null;
   var adminWs = null;
 
@@ -263,9 +469,9 @@
   function applyPortalRequest(request) {
     if (portalDirty) return;
     if (request && Array.isArray(request.lines) && request.lines.length) {
-      portalLines = request.lines.map(function (line) {
+      portalLines = sortLines(request.lines.map(function (line) {
         return { date: line.date || "", description: line.description || "" };
-      });
+      }));
       editing = true;
     } else if (!editing) {
       portalLines = [{ date: "", description: "" }];
@@ -274,10 +480,7 @@
 
   function refreshStatus() {
     if (!token()) return;
-    fetch(API + "/portal/flight-planning", { headers: authHeaders() })
-      .then(function (r) {
-        return r.ok ? r.json() : null;
-      })
+    apiRequest("GET", "/portal/flight-planning")
       .then(function (data) {
         if (!data) return;
         var was = enabled;
@@ -390,7 +593,7 @@
     rootEl().hidden = false;
     if (next === "admin") {
       startAdminLive();
-      loadAdmin();
+      setTimeout(function () { loadAdmin(); }, 250);
     } else {
       portalDirty = false;
       refreshStatus();
@@ -538,26 +741,23 @@
     submitting = true;
     var button = document.querySelector("#vp-send");
     if (button) button.disabled = true;
-    var lines = portalLines.map(function (line) {
+    var lines = sortLines(portalLines.map(function (line) {
       return { date: line.date, description: String(line.description || "").trim() };
-    });
+    }));
     var wasEditing = editing;
-    fetch(API + "/portal/flight-planning/requests", {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ lines: lines }),
-    })
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (body) {
-          if (!r.ok) throw new Error(body.error || "Não foi possível enviar a solicitação.");
-          return body;
-        });
-      })
-      .then(function () {
+    apiRequest("POST", "/portal/flight-planning/requests", { lines: lines })
+      .then(function (body) {
         submitting = false;
         closeConfirm();
         editing = true;
         portalDirty = false;
+        if (body && Array.isArray(body.lines) && body.lines.length) {
+          portalLines = sortLines(body.lines.map(function (line) {
+            return { date: line.date || "", description: line.description || "" };
+          }));
+        } else {
+          portalLines = lines;
+        }
         notice = {
           ok: true,
           text: wasEditing
@@ -574,35 +774,44 @@
       });
   }
 
-  function loadAdmin(quiet) {
-    if (!quiet) {
+  function loadAdmin(quiet, attempt) {
+    attempt = attempt || 0;
+    if (!quiet && attempt === 0) {
       adminLoading = true;
       render();
     }
-    var url = API + "/flight-planning";
-    if (selectedPackageId) url += "?packageId=" + encodeURIComponent(selectedPackageId);
-    fetch(url, { headers: authHeaders() })
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (body) {
-          if (!r.ok) throw new Error(body.error || "Não foi possível carregar as solicitações.");
-          return body;
-        });
-      })
+    apiRequest("GET", "/flight-planning")
       .then(function (view) {
         var snap = JSON.stringify(view);
         if (quiet && snap === lastAdminJson) return;
         lastAdminJson = snap;
         adminView = view;
         enabled = !!view.enabled;
-        if (view.selectedPackageId) selectedPackageId = view.selectedPackageId;
+        selectedPackageId = null;
         adminLoading = false;
+        authBlocked = false;
+        notice = "";
         syncPortal();
         render();
       })
       .catch(function (err) {
+        var msg = (err && err.message) || "Não foi possível carregar as solicitações.";
+        if (isAuthError(msg) && attempt < 12) {
+          setTimeout(function () { loadAdmin(quiet, attempt + 1); }, 400);
+          return;
+        }
         adminLoading = false;
+        if (isAuthError(msg)) {
+          authBlocked = true;
+          notice = {
+            ok: false,
+            text: "Sua sessão expirou. Clique em Sair, entre de novo e abra Voos Planejamento. Nada foi apagado.",
+          };
+          render();
+          return;
+        }
         if (!quiet) {
-          adminView = { enabled: enabled, requests: [], emailText: "", error: err.message };
+          notice = { ok: false, text: msg };
           render();
         }
       });
@@ -662,7 +871,7 @@
         }
         card.appendChild(el("p", "", when));
         var lines = document.createElement("ul");
-        (request.lines || []).forEach(function (line) {
+        sortLines(request.lines || []).forEach(function (line) {
           var item = document.createElement("li");
           item.appendChild(el("span", "", formatBr(line.date)));
           item.appendChild(document.createTextNode(line.description || ""));
@@ -680,7 +889,7 @@
         var entry = el("section", "vp-record");
         entry.appendChild(el("p", "", "Concluído em " + formatSent(record.createdAt)));
         var recLines = document.createElement("ul");
-        (record.lines || []).forEach(function (line) {
+        sortLines(record.lines || []).forEach(function (line) {
           var item = document.createElement("li");
           item.appendChild(el("span", "", formatBr(line.date)));
           item.appendChild(document.createTextNode(line.description || ""));
@@ -707,17 +916,7 @@
       payload.startsOn = periodStart;
       payload.endsOn = periodEnd;
     }
-    fetch(API + "/flight-planning/settings", {
-      method: "PUT",
-      headers: authHeaders(),
-      body: JSON.stringify(payload),
-    })
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (body) {
-          if (!r.ok) throw new Error(body.error || "Não foi possível alterar a habilitação.");
-          return body;
-        });
-      })
+    apiRequest("PUT", "/flight-planning/settings", payload)
       .then(function (result) {
         enabled = !!result.enabled;
         periodFormOpen = false;
@@ -790,19 +989,32 @@
     ));
   }
 
-  function renderPackages(body, view) {
-    var packages = view.packages || [];
-    if (!packages.length) return;
+  function renderPackages(body, raw) {
+    var months = flightMonths(raw);
+    var people = {};
+    (raw.requests || []).forEach(function (req) { people[req.employeeId] = 1; });
+    var allCount = Object.keys(people).length;
+    if (!months.length && !allCount) return;
     var row = el("div", "vp-packages");
-    packages.forEach(function (pkg) {
-      var button = el("button", "vp-package" + (pkg.id === (view.selectedPackageId || selectedPackageId) ? " is-on" : ""), pkg.label + " · " + pkg.requestCount);
+    var allBtn = el("button", "vp-package" + (!selectedFlightMonth ? " is-on" : ""), "Todos · " + allCount);
+    allBtn.type = "button";
+    allBtn.addEventListener("click", function () {
+      selectedFlightMonth = null;
+      selectedEmployeeId = null;
+      render();
+    });
+    row.appendChild(allBtn);
+    months.forEach(function (ym) {
+      var button = el(
+        "button",
+        "vp-package" + (selectedFlightMonth === ym ? " is-on" : ""),
+        monthChipLabel(ym) + " · " + monthEmployeeCount(raw, ym)
+      );
       button.type = "button";
       button.addEventListener("click", function () {
-        if (selectedPackageId === pkg.id) return;
-        selectedPackageId = pkg.id;
+        selectedFlightMonth = ym;
         selectedEmployeeId = null;
-        lastAdminJson = "";
-        loadAdmin();
+        render();
       });
       row.appendChild(button);
     });
@@ -814,9 +1026,14 @@
       body.appendChild(el("p", "", "Carregando solicitações…"));
       return;
     }
-    var view = adminView || { enabled: false, requests: [], emailText: "" };
-    if (view.error) body.appendChild(el("p", "vp-err", view.error));
+    var raw = adminView || { enabled: false, requests: [], emailText: "" };
     if (notice) body.appendChild(el("p", notice.ok ? "vp-ok" : "vp-err", notice.text));
+    else if (raw.error) body.appendChild(el("p", "vp-err", raw.error));
+    if (authBlocked && !(raw.requests && raw.requests.length)) {
+      body.appendChild(el("p", "", "Os pedidos continuam no banco. Não feche só o modal: saia da conta e entre de novo."));
+      return;
+    }
+    var view = viewForMonth(raw, selectedFlightMonth);
     var bar = el("div", "vp-toolbar");
     bar.appendChild(el("span", "", periodStatusText(view.period)));
     var buttons = el("div", "vp-actions");
@@ -864,7 +1081,7 @@
     bar.appendChild(buttons);
     body.appendChild(bar);
     if (periodFormOpen) renderPeriodForm(body);
-    renderPackages(body, view);
+    renderPackages(body, raw);
     renderRoster(body, view);
     if (!String(view.emailText || "").trim()) return;
     body.appendChild(el("p", "", "Texto para o e-mail"));

@@ -62,6 +62,21 @@ export function flightPlanningMonthLabel(year: number, month: number): string {
   return `${name}/${year}`;
 }
 
+export function selectFlightPlanningScope(
+  packageId: string | undefined,
+  packages: Array<{ id: string; periodId: string }>,
+  activePeriodId: string | null,
+): { selectedId: string | null; packageIds: string[] } {
+  if (packageId) {
+    const selected = packages.find((row) => row.id === packageId);
+    return { selectedId: selected?.id ?? null, packageIds: selected ? [selected.id] : [] };
+  }
+  const packageIds = activePeriodId
+    ? packages.filter((row) => row.periodId === activePeriodId).map((row) => row.id)
+    : packages.map((row) => row.id);
+  return { selectedId: null, packageIds };
+}
+
 export function periodWindowStatus(
   today: string,
   startsOn: string,

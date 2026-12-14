@@ -7,7 +7,7 @@ from pathlib import Path
 
 OVERLAY_LOCATION = """
     # Overlays da versão estável — nunca cache imutável
-    location ~* ^/(voos-planejamento|editar-funcionario|layout-tabelas|licencas-admin|apao-alertas|folga-4|ff-display-v.*)\\.js$ {
+    location ~* ^/(voos-planejamento(?:-v[\\w]+)?|editar-funcionario|layout-tabelas|licencas-admin|apao-alertas|folga-4|ff-display-v.*)\\.js$ {
         add_header Cache-Control "no-cache, no-store, must-revalidate";
         try_files $uri =404;
     }
@@ -18,9 +18,22 @@ ANCHOR = "    # Cache para assets com hash no nome"
 
 def patch(conf_path: Path) -> str:
     text = conf_path.read_text(encoding="utf-8")
-    if "ff-display-v" in text and "Overlays da versão estável" in text:
-        print("nginx.conf already had overlay no-cache")
+    if "voos-planejamento(?:-v" in text or "voos-planejamento(?:-v[\\w]+)?" in text:
+        print("nginx.conf already had overlay no-cache v*")
         return "unchanged"
+    old = (
+        'location ~* ^/(voos-planejamento|editar-funcionario|layout-tabelas|'
+        'licencas-admin|apao-alertas|folga-4|ff-display-v.*)\\.js$'
+    )
+    new = (
+        'location ~* ^/(voos-planejamento(?:-v[\\w]+)?|editar-funcionario|layout-tabelas|'
+        'licencas-admin|apao-alertas|folga-4|ff-display-v.*)\\.js$'
+    )
+    if old in text:
+        text = text.replace(old, new, 1)
+        conf_path.write_text(text, encoding="utf-8")
+        print("nginx.conf overlay regex updated for voos-planejamento-v*")
+        return "updated"
     if ANCHOR not in text:
         raise SystemExit("nginx.conf: âncora de cache JS não encontrada")
     text = text.replace(ANCHOR, OVERLAY_LOCATION + ANCHOR, 1)

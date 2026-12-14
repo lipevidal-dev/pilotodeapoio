@@ -68,16 +68,24 @@
     </p>
   }
 
-  @if (packages().length) {
+  @if (requests().length || packages().length) {
     <div class="package-list">
-      @for (pkg of packages(); track pkg.id) {
+      <button
+        type="button"
+        class="package-chip"
+        [class.is-on]="selectedFlightMonth() === null"
+        (click)="openFlightMonth(null)"
+      >
+        Todos · {{ periodRequestCount() }}
+      </button>
+      @for (ym of flightMonths(); track ym) {
         <button
           type="button"
           class="package-chip"
-          [class.is-on]="pkg.id === selectedPackageId()"
-          (click)="openPackage(pkg.id)"
+          [class.is-on]="selectedFlightMonth() === ym"
+          (click)="openFlightMonth(ym)"
         >
-          {{ pkg.label }} · {{ pkg.requestCount }}
+          {{ monthChipLabel(ym) }} · {{ monthEmployeeCount(ym) }}
         </button>
       }
     </div>
@@ -123,7 +131,7 @@
               }
             </p>
             <ul>
-              @for (line of request.lines; track line.date + line.description) {
+              @for (line of sortedLines(request.lines); track line.date + line.description) {
                 <li>
                   <span>{{ formatDate(line.date) }}</span>
                   {{ line.description }}
@@ -138,7 +146,7 @@
             <section class="record-entry">
               <p class="request-when">Concluído em {{ formatSentAt(record.createdAt) }}</p>
               <ul>
-                @for (line of record.lines; track line.date + line.description + record.id) {
+                @for (line of sortedLines(record.lines); track line.date + line.description + record.id) {
                   <li>
                     <span>{{ formatDate(line.date) }}</span>
                     {{ line.description }}
