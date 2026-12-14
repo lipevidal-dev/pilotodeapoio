@@ -1,6 +1,6 @@
 (function () {
-  if (window.__vpOverlayV15) return;
-  window.__vpOverlayV15 = true;
+  if (window.__vpOverlayV16) return;
+  window.__vpOverlayV16 = true;
 
   var API = "/api";
   var MARK = "vp-menu";
@@ -119,24 +119,38 @@
     return name ? name + "/" + p[0] : ym;
   }
 
+  function typeRank(type) {
+    var t = String(type || "PAO").toUpperCase();
+    if (t === "PAO") return 0;
+    if (t === "APAO") return 1;
+    return 2;
+  }
+
   function formatEmail(requests) {
     var order = [];
     var names = {};
+    var types = {};
+    var sen = {};
     var bucket = {};
-    (requests || [])
-      .slice()
-      .sort(function (a, b) {
-        return String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
-      })
-      .forEach(function (req) {
-        var id = req.employeeId;
-        if (!bucket[id]) {
-          bucket[id] = [];
-          names[id] = String(req.employeeName || "Colaborador").trim() || "Colaborador";
-          order.push(id);
-        }
-        bucket[id] = bucket[id].concat(req.lines || []);
-      });
+    (requests || []).forEach(function (req) {
+      var id = req.employeeId;
+      if (!bucket[id]) {
+        bucket[id] = [];
+        names[id] = String(req.employeeName || "Colaborador").trim() || "Colaborador";
+        types[id] = req.employeeType || "PAO";
+        sen[id] = req.seniorityNumber;
+        order.push(id);
+      }
+      bucket[id] = bucket[id].concat(req.lines || []);
+    });
+    order.sort(function (a, b) {
+      var byType = typeRank(types[a]) - typeRank(types[b]);
+      if (byType) return byType;
+      var sa = sen[a] == null ? 1e9 : Number(sen[a]);
+      var sb = sen[b] == null ? 1e9 : Number(sen[b]);
+      if (sa !== sb) return sa - sb;
+      return names[a].localeCompare(names[b], "pt-BR");
+    });
     return order
       .map(function (id) {
         var body = sortLines(bucket[id])

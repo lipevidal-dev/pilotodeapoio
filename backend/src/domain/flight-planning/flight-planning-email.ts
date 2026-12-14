@@ -1,3 +1,5 @@
+import { compareEmployeesBySeniority } from "../employee/seniority.js";
+
 export type FlightPlanningEmailLine = {
   date: string;
   description: string;
@@ -9,6 +11,8 @@ export type FlightPlanningEmailRequest = {
   employeeName: string;
   createdAt: string;
   updatedAt?: string;
+  seniorityNumber?: number | null;
+  employeeType?: string;
   lines: FlightPlanningEmailLine[];
 };
 
@@ -27,23 +31,42 @@ export function sortFlightPlanningLines(lines: FlightPlanningEmailLine[]): Fligh
 
 /**
  * Texto único para colar no e-mail ao setor de planejamento.
- * Um bloco por colaborador (na ordem em que cada um entrou), com as datas dele em ordem.
+ * Um bloco por colaborador, na ordem de senioridade (1 primeiro).
+ * Dentro do bloco, as datas daquela pessoa ficam em ordem cronológica.
  */
 export function formatFlightPlanningEmail(requests: FlightPlanningEmailRequest[]): string {
   const order: string[] = [];
   const names = new Map<string, string>();
+  const types = new Map<string, string>();
+  const seniority = new Map<string, number | null>();
   const linesByEmployee = new Map<string, FlightPlanningEmailLine[]>();
 
-  const sorted = [...requests].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  for (const request of sorted) {
+  for (const request of requests) {
     const id = request.employeeId;
     if (!linesByEmployee.has(id)) {
       linesByEmployee.set(id, []);
       names.set(id, request.employeeName.trim() || "Colaborador");
+      types.set(id, request.employeeType || "PAO");
+      seniority.set(id, request.seniorityNumber ?? null);
       order.push(id);
     }
     linesByEmployee.get(id)!.push(...request.lines);
   }
+
+  order.sort((a, b) =>
+    compareEmployeesBySeniority(
+      {
+        type: types.get(a) ?? "PAO",
+        seniorityNumber: seniority.get(a),
+        name: names.get(a) ?? "",
+      },
+      {
+        type: types.get(b) ?? "PAO",
+        seniorityNumber: seniority.get(b),
+        name: names.get(b) ?? "",
+      },
+    ),
+  );
 
   return order
     .map((id) => {

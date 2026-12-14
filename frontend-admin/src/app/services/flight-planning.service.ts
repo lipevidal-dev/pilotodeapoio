@@ -14,6 +14,8 @@ export interface FlightPlanningRequest {
   employeeName: string;
   createdAt: string;
   updatedAt?: string;
+  seniorityNumber?: number | null;
+  employeeType?: string;
   lines: FlightPlanningLine[];
 }
 

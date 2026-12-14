@@ -116,6 +116,71 @@ describe("formatFlightPlanningEmail", () => {
     );
   });
 
+  it("ordena os blocos por senioridade, não pela ordem de envio", () => {
+    const text = formatFlightPlanningEmail([
+      {
+        employeeId: "novo",
+        employeeName: "Zeca Novo",
+        createdAt: "2026-12-01T08:00:00.000Z",
+        seniorityNumber: 12,
+        employeeType: "PAO",
+        lines: [{ date: "2026-12-20", description: "enviou primeiro" }],
+      },
+      {
+        employeeId: "velho",
+        employeeName: "Ana Senior",
+        createdAt: "2026-12-01T18:00:00.000Z",
+        seniorityNumber: 1,
+        employeeType: "PAO",
+        lines: [{ date: "2026-12-02", description: "enviou depois" }],
+      },
+    ]);
+
+    expect(text).toBe(
+      [
+        "Ana Senior solicita:",
+        "Data: 02/12/2026",
+        "Solicitação do voo: enviou depois",
+        "",
+        "Zeca Novo solicita:",
+        "Data: 20/12/2026",
+        "Solicitação do voo: enviou primeiro",
+      ].join("\n"),
+    );
+  });
+
+  it("coloca PAO antes de APAO e o número 1 na frente do tipo", () => {
+    const text = formatFlightPlanningEmail([
+      {
+        employeeId: "apao1",
+        employeeName: "APAO Um",
+        createdAt: "2026-12-01T08:00:00.000Z",
+        seniorityNumber: 1,
+        employeeType: "APAO",
+        lines: [{ date: "2026-12-10", description: "apao" }],
+      },
+      {
+        employeeId: "pao2",
+        employeeName: "PAO Dois",
+        createdAt: "2026-12-01T09:00:00.000Z",
+        seniorityNumber: 2,
+        employeeType: "PAO",
+        lines: [{ date: "2026-12-11", description: "pao dois" }],
+      },
+      {
+        employeeId: "pao1",
+        employeeName: "PAO Um",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        seniorityNumber: 1,
+        employeeType: "PAO",
+        lines: [{ date: "2026-12-12", description: "pao um" }],
+      },
+    ]);
+
+    expect(text.indexOf("PAO Um solicita:")).toBeLessThan(text.indexOf("PAO Dois solicita:"));
+    expect(text.indexOf("PAO Dois solicita:")).toBeLessThan(text.indexOf("APAO Um solicita:"));
+  });
+
   it("sortFlightPlanningLines ordena só as linhas recebidas", () => {
     expect(
       sortFlightPlanningLines([

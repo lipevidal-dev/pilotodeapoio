@@ -103,6 +103,8 @@ type RequestHeadRow = {
   createdAt: Date;
   updatedAt: Date | null;
   packageId: string | null;
+  seniorityNumber: number | null;
+  employeeType: string | null;
 };
 
 type RequestLineRow = {
@@ -129,6 +131,8 @@ function mapRequestRow(
     employeeName: row.employeeName,
     createdAt: asIso(row.createdAt),
     updatedAt: asIso(updatedAt),
+    seniorityNumber: row.seniorityNumber == null ? null : Number(row.seniorityNumber),
+    employeeType: row.employeeType ?? undefined,
     lines,
   };
 }
@@ -252,7 +256,9 @@ export class FlightPlanningUseCase {
                emp.name AS "employeeName",
                req.created_at AS "createdAt",
                COALESCE(req.updated_at, req.created_at) AS "updatedAt",
-               req.package_id AS "packageId"
+               req.package_id AS "packageId",
+               emp.seniority_number AS "seniorityNumber",
+               emp.type::text AS "employeeType"
         FROM flight_planning_requests req
         JOIN "Employee" emp ON emp.id = req.employee_id
         ORDER BY req.created_at ASC
@@ -475,7 +481,9 @@ export class FlightPlanningUseCase {
              emp.name AS "employeeName",
              req.created_at AS "createdAt",
              COALESCE(req.updated_at, req.created_at) AS "updatedAt",
-             req.package_id AS "packageId"
+             req.package_id AS "packageId",
+             emp.seniority_number AS "seniorityNumber",
+             emp.type::text AS "employeeType"
       FROM flight_planning_requests req
       JOIN "Employee" emp ON emp.id = req.employee_id
       JOIN flight_planning_packages pkg ON pkg.id = req.package_id
