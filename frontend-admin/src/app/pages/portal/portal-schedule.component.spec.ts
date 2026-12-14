@@ -25,18 +25,28 @@ describe('PortalScheduleComponent', () => {
     http.verify();
   });
 
-  it('carrega escala publicada ao iniciar', () => {
+  it('carrega escala do portal ao iniciar', () => {
     const now = new Date();
-    const req = http.expectOne(`${base}/schedules/published/${now.getFullYear()}/${now.getMonth() + 1}`);
+    const profileReq = http.expectOne(`${base}/portal/profile`);
+    profileReq.flush({ user: { id: 'u1', name: 'Demo', email: 'a@b.c', role: 'OPERATOR' }, employeeId: 'e1' });
+
+    const req = http.expectOne(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.startsWith(`${base}/portal/schedules/${now.getFullYear()}/${now.getMonth() + 1}`),
+    );
     expect(req.request.method).toBe('GET');
     req.flush({
-      scheduleMonth: { id: 'sm1', year: now.getFullYear(), month: now.getMonth() + 1, status: 'PUBLISHED' },
+      scheduleMonth: { id: 'sm1', year: now.getFullYear(), month: now.getMonth() + 1, status: 'GENERATED' },
       employees: [],
       shifts: [],
       assignments: [],
       preAllocations: [],
+      operationalCadastros: [],
+      isPublished: false,
     });
     fixture.detectChanges();
-    expect(fixture.componentInstance.scheduleData()?.scheduleMonth.status).toBe('PUBLISHED');
+    expect(fixture.componentInstance.scheduleData()?.scheduleMonth.status).toBe('GENERATED');
+    expect(fixture.componentInstance.isPublished()).toBe(false);
   });
 });

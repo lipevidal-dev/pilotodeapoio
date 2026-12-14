@@ -41,7 +41,7 @@ export class GenerateApaoScheduleUseCase {
     }
 
     const { year, month } = record;
-    const employees = await this.scheduleRepo.listActiveEmployees();
+    const employees = await this.scheduleRepo.listActiveEmployees(year, month);
     const apaoIds = new Set(
       employees
         .filter((e) => (e.role?.code ?? e.type) === "APAO")

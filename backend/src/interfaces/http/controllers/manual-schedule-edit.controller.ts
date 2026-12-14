@@ -11,8 +11,7 @@ import {
   manualRangeBodySchema,
 } from "../dto/manual-schedule-edit.dto.js";
 import {
-  mapScheduleEmployees,
-  mapScheduleShifts,
+  mapScheduleReadPayload,
 } from "../../../infrastructure/mappers/schedule-api.mapper.js";
 
 function mapManualEditResult(result: Awaited<ReturnType<typeof manualScheduleEditUseCase.editCell>>) {
@@ -21,13 +20,15 @@ function mapManualEditResult(result: Awaited<ReturnType<typeof manualScheduleEdi
     applied: result.applied,
     conflicts: result.conflicts,
     warnings: result.warnings,
-    scheduleMonth: result.scheduleMonth,
-    employees: mapScheduleEmployees(result.employees),
-    shifts: mapScheduleShifts(result.shifts),
-    assignments: result.assignments,
-    preAllocations: result.preAllocations,
-    operationalCadastros: result.operationalCadastros,
-    validation: result.validation,
+    ...mapScheduleReadPayload({
+      scheduleMonth: result.scheduleMonth,
+      employees: result.employees,
+      shifts: result.shifts,
+      assignments: result.assignments,
+      preAllocations: result.preAllocations,
+      operationalCadastros: result.operationalCadastros,
+      validation: result.validation,
+    }),
   };
 }
 

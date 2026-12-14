@@ -1,85 +1,166 @@
-<h1 class="page-title">Dashboard</h1>
-<p class="page-subtitle">Visão operacional do sistema e do mês corrente</p>
+<div class="dash-header">
+  <div class="dash-header__titles">
+    <h1 class="page-title">Dashboard</h1>
+    <p class="page-subtitle">Análise dinâmica da escala — filtros atualizam os gráficos em tempo real</p>
+  </div>
+  @if (scheduleStatus(); as status) {
+    <p-tag [value]="status" [severity]="statusSeverity(status)" />
+  }
+</div>
 
-<div class="dashboard-grid">
-  <p-card styleClass="gol-card-accent dashboard-card">
-    <ng-template pTemplate="header">
-      <div class="card-header-row">
-        <span><i class="pi pi-wifi"></i> Status da API</span>
-        @if (health(); as h) {
-          <span class="status-pill status-pill--online">Online</span>
-        } @else if (healthError()) {
-          <span class="status-pill status-pill--offline">Offline</span>
-        }
-      </div>
-    </ng-template>
-    @if (healthError()) {
-      <p-message severity="error" [text]="healthError()!" />
-    }
-    @if (health(); as h) {
-      <div class="info-list">
-        <div class="info-row">
-          <span class="info-label">Serviço</span>
-          <span class="info-value">{{ h.service }}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Versão backend</span>
-          <span class="info-value info-value--highlight">{{ h.version }}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Última verificação</span>
-          <span class="info-value">{{ h.timestamp | date: 'short' }}</span>
-        </div>
-      </div>
-    } @else if (!healthError() && loadingHealth()) {
-      <span class="loading-text">Verificando conexão...</span>
-    }
-    <div class="card-actions">
-      <p-button
-        label="Testar conexão"
-        icon="pi pi-refresh"
-        styleClass="btn-gol-primary"
-        [loading]="loadingHealth()"
-        (onClick)="testConnection()"
+<section class="dash-toolbar gol-card-accent">
+  <div class="dash-toolbar__period">
+    <span class="dash-toolbar__label">Período</span>
+    <div class="dash-period-nav">
+      <p-button icon="pi pi-chevron-left" severity="secondary" [text]="true" size="small" (onClick)="prevMonth()" />
+      <span class="dash-period-nav__label">{{ periodLabel() }}</span>
+      <p-button icon="pi pi-chevron-right" severity="secondary" [text]="true" size="small" (onClick)="nextMonth()" />
+      <p-button label="Hoje" icon="pi pi-calendar" severity="secondary" [text]="true" size="small" (onClick)="goToday()" />
+    </div>
+  </div>
+
+  <div class="dash-filters">
+    <div class="dash-field">
+      <label class="dash-field__label" for="dash-employee">Colaborador</label>
+      <p-select
+        inputId="dash-employee"
+        [options]="employeeOptions()"
+        [ngModel]="employeeIdSig()"
+        (ngModelChange)="employeeIdSig.set($event); onFiltersChange()"
+        optionLabel="label"
+        optionValue="value"
+        placeholder="Todos"
+        class="dash-field__control"
       />
     </div>
-  </p-card>
+    <div class="dash-field">
+      <label class="dash-field__label" for="dash-role">Cargo</label>
+      <p-select
+        inputId="dash-role"
+        [options]="roleOptions"
+        [ngModel]="roleSig()"
+        (ngModelChange)="roleSig.set($event); onFiltersChange()"
+        optionLabel="label"
+        optionValue="value"
+        class="dash-field__control"
+      />
+    </div>
+    <div class="dash-field">
+      <label class="dash-field__label" for="dash-category">Tipo de alocação</label>
+      <p-select
+        inputId="dash-category"
+        [options]="categoryOptions"
+        [ngModel]="categorySig()"
+        (ngModelChange)="categorySig.set($event); onFiltersChange()"
+        optionLabel="label"
+        optionValue="value"
+        class="dash-field__control"
+      />
+    </div>
+    <div class="dash-field dash-field--action">
+      <p-button
+        label="Atualizar"
+        icon="pi pi-search"
+        styleClass="btn-gol-primary"
+        [loading]="loading()"
+        (onClick)="applySearch()"
+      />
+    </div>
+  </div>
+</section>
 
-  <p-card styleClass="dashboard-card">
-    <ng-template pTemplate="header">
-      <div class="card-header-row">
-        <span><i class="pi pi-calendar"></i> Mês atual</span>
-        <span class="month-chip">{{ currentMonth }}/{{ currentYear }}</span>
-      </div>
-    </ng-template>
-    @if (monthSummary(); as m) {
-      <div class="kpi-grid kpi-grid--compact">
-        <div class="kpi-card kpi-card--orange">
-          <span class="kpi-label">Status</span>
-          <span class="kpi-value kpi-value--sm">
-            <p-tag
-              [value]="m.scheduleMonth.status"
-              [severity]="statusSeverity(m.scheduleMonth.status)"
-            />
-          </span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Alocações</span>
-          <span class="kpi-value">{{ m.assignments.length }}</span>
-        </div>
-        <div class="kpi-card" [class.kpi-card--warning]="(m.ruleViolations?.length ?? 0) > 0">
-          <span class="kpi-label">Violações</span>
-          <span class="kpi-value">{{ m.ruleViolations?.length ?? 0 }}</span>
-        </div>
-      </div>
-      <div class="info-row mt-2">
-        <span class="info-label">ID do mês</span>
-        <code class="info-code">{{ m.scheduleMonth.id }}</code>
-      </div>
-    } @else if (monthError()) {
-      <p-message severity="info" [text]="monthError()!" />
-    } @else {
-      <span class="loading-text">Carregando resumo...</span>
+@if (loading()) {
+  <div class="dash-loading">
+    <p-progressSpinner strokeWidth="4" ariaLabel="Carregando dashboard" />
+    <span>Montando gráficos…</span>
+  </div>
+} @else if (error()) {
+  <p-message severity="warn" [text]="error()!" />
+} @else {
+  @if (analytics(); as a) {
+  <section class="dash-kpis">
+    @for (kpi of a.kpis; track kpi.label) {
+      <article class="dash-kpi" [class]="'dash-kpi--' + kpi.tone">
+        <span class="dash-kpi__label">{{ kpi.label }}</span>
+        <strong class="dash-kpi__value">{{ kpi.value }}</strong>
+        @if (kpi.hint) {
+          <span class="dash-kpi__hint">{{ kpi.hint }}</span>
+        }
+      </article>
     }
-  </p-card>
-</div>
+  </section>
+
+  <section class="dash-charts">
+    <div class="dash-chart-cell dash-chart-cell--pie">
+      <p-card styleClass="dash-chart-card gol-card-accent">
+        <ng-template pTemplate="header">
+          <div class="dash-chart-card__header">
+            <span><i class="pi pi-chart-pie"></i> Composição da escala</span>
+            <p class="dash-chart-card__hint">Proporção de turnos, folgas e outros tipos no filtro atual.</p>
+          </div>
+        </ng-template>
+        <div class="dash-chart-wrap dash-chart-wrap--radial">
+          <div class="dash-chart-canvas dash-chart-canvas--radial">
+            <p-chart type="doughnut" [data]="a.shiftDistribution" [options]="a.shiftDistributionOptions" />
+          </div>
+        </div>
+      </p-card>
+    </div>
+
+    <div class="dash-chart-cell">
+      <p-card styleClass="dash-chart-card gol-card-accent">
+        <ng-template pTemplate="header">
+          <div class="dash-chart-card__header"><i class="pi pi-chart-bar"></i> Turnos rateio (T6–T9)</div>
+        </ng-template>
+        <div class="dash-chart-wrap">
+          <p-chart type="bar" [data]="a.shiftBar" [options]="a.shiftBarOptions" />
+        </div>
+      </p-card>
+    </div>
+
+    <div class="dash-chart-cell dash-chart-cell--pie">
+      <p-card styleClass="dash-chart-card gol-card-accent">
+        <ng-template pTemplate="header">
+          <div class="dash-chart-card__header">
+            <span><i class="pi pi-compass"></i> Preferências portal</span>
+            <p class="dash-chart-card__hint">Turnos escolhidos pelos colaboradores no portal para este mês.</p>
+          </div>
+        </ng-template>
+        <div class="dash-chart-wrap dash-chart-wrap--radial">
+          <div class="dash-chart-canvas dash-chart-canvas--radial">
+            <p-chart type="doughnut" [data]="a.portalPreferences" [options]="a.portalPreferencesOptions" />
+          </div>
+        </div>
+      </p-card>
+    </div>
+
+    <div class="dash-chart-cell dash-chart-cell--wide">
+      <p-card styleClass="dash-chart-card gol-card-accent">
+        <ng-template pTemplate="header">
+          <div class="dash-chart-card__header">
+            <span><i class="pi pi-chart-line"></i> Alocações por dia do mês</span>
+            <p class="dash-chart-card__hint">
+              Cada dia mostra <strong>quantas alocações</strong> existem na escala: laranja = turnos rateio (T6–T9);
+              cinza = folgas e férias. Os filtros acima alteram o que entra na conta.
+            </p>
+          </div>
+        </ng-template>
+        <div class="dash-chart-wrap dash-chart-wrap--wide">
+          <p-chart type="line" [data]="a.dailyTrend" [options]="a.dailyTrendOptions" />
+        </div>
+      </p-card>
+    </div>
+
+    <div class="dash-chart-cell dash-chart-cell--wide">
+      <p-card styleClass="dash-chart-card gol-card-accent">
+        <ng-template pTemplate="header">
+          <div class="dash-chart-card__header"><i class="pi pi-users"></i> Top colaboradores (turnos)</div>
+        </ng-template>
+        <div class="dash-chart-wrap dash-chart-wrap--wide">
+          <p-chart type="bar" [data]="a.employeeWorkload" [options]="a.employeeWorkloadOptions" />
+        </div>
+      </p-card>
+    </div>
+  </section>
+  }
+}

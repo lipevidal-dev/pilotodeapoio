@@ -42,6 +42,8 @@ import {
   baseShiftCode,
   isStationShiftCode,
 } from "../../domain/schedule/instruction-shift.js";
+import { isEmployeeInInstructionOnDate } from "../../domain/employee/instruction-period.js";
+import { SHIFT_ALLOCATION_TYPES } from "../../domain/schedule/manual-edit-types.js";
 
 export interface ManualEditResult {
   success: boolean;
@@ -86,8 +88,11 @@ export class ManualScheduleEditUseCase {
 
     const srcOcc = vctx.occupancy.get(`${payload.source.employeeId}|${payload.source.date}`);
     let moveType: ManualAllocationType | null = null;
-    if (srcOcc?.shiftCode && ["T6", "T7", "T8"].includes(baseShiftCode(srcOcc.shiftCode))) {
-      moveType = baseShiftCode(srcOcc.shiftCode) as ManualAllocationType;
+    if (srcOcc?.shiftCode) {
+      const base = baseShiftCode(srcOcc.shiftCode);
+      if (SHIFT_ALLOCATION_TYPES.has(base as ManualAllocationType)) {
+        moveType = base as ManualAllocationType;
+      }
     } else if (
       srcOcc?.hasFlight ||
       (srcOcc?.preallocLabel &&
@@ -99,6 +104,7 @@ export class ManualScheduleEditUseCase {
       if (n === "ND") moveType = "ND";
       else if (n.includes("FOLGA PEDIDA")) moveType = "FP";
       else if (n === "FOLGA SOCIAL" || n === "FS") moveType = "FS";
+      else if (n === "FOLGA AGRUPADA" || n === "FA") moveType = "FA";
       else if (n === "FOLGA") moveType = "FOLGA";
       else if (n === "SIMULADOR") moveType = "SIMULADOR";
       else if (n === "CURSO" || n === "CURSO ONLINE") moveType = "CURSO";
@@ -151,7 +157,7 @@ export class ManualScheduleEditUseCase {
       payload.target.employeeId,
       payload.target.date,
       moveType,
-      await this.scheduleRepo.listActiveEmployees(),
+      await this.scheduleRepo.listActiveEmployees(month.year, month.month),
     );
 
     return this.buildResult(scheduleMonthId, 1, []);
@@ -165,11 +171,13 @@ export class ManualScheduleEditUseCase {
       type: ManualAllocationType;
       mode: "set" | "clear";
       force?: boolean;
+      notes?: string;
+      countsAsShift?: boolean;
     },
   ): Promise<ManualEditResult> {
     const month = await this.loadEditableMonth(scheduleMonthId);
     const vctx = await this.buildValidation(month);
-    const employees = await this.scheduleRepo.listActiveEmployees();
+    const roster = await this.scheduleRepo.listActiveEmployees(month.year, month.month);
     const allConflicts: ManualEditConflict[] = [];
 
     if (payload.mode === "set" && payload.type === "T8_BLOCK") {
@@ -190,10 +198,11 @@ export class ManualScheduleEditUseCase {
           month.year,
           month.month,
           payload.force,
+          roster,
         );
         applied += 3;
       }
-      return this.buildResult(scheduleMonthId, applied, []);
+      return this.buildResult(scheduleMonthId, applied, [], { employees: roster });
     }
 
     for (const date of dates) {
@@ -217,13 +226,15 @@ export class ManualScheduleEditUseCase {
           payload.employeeId,
           date,
           payload.type,
-          employees,
+          roster,
+          payload.notes,
+          payload.countsAsShift,
         );
       }
       applied++;
     }
 
-    return this.buildResult(scheduleMonthId, applied, []);
+    return this.buildResult(scheduleMonthId, applied, [], { employees: roster });
   }
 
   private async applyAllocationType(
@@ -232,13 +243,25 @@ export class ManualScheduleEditUseCase {
     date: string,
     type: ManualAllocationType,
     employees: Awaited<ReturnType<ScheduleRepository["listActiveEmployees"]>>,
+    notes?: string,
+    countsAsShift?: boolean,
   ): Promise<void> {
     if (!isStationShiftCode(type)) {
-      await this.editRepo.applyAllocationType(scheduleMonthId, employeeId, date, type);
+      await this.editRepo.applyAllocationType(scheduleMonthId, employeeId, date, type, notes, countsAsShift);
       return;
     }
     const emp = employees.find((e) => e.id === employeeId);
-    const stored = applyInstructionShiftIfNeeded(type, emp?.inInstruction ?? false);
+    const stored = applyInstructionShiftIfNeeded(
+      type,
+      isEmployeeInInstructionOnDate(
+        {
+          inInstruction: emp?.inInstruction,
+          instructionStartDate: emp?.instructionStartDate,
+          instructionEndDate: emp?.instructionEndDate,
+        },
+        date,
+      ),
+    );
     await this.editRepo.upsertShiftAssignment(scheduleMonthId, employeeId, date, stored);
   }
 
@@ -251,7 +274,7 @@ export class ManualScheduleEditUseCase {
     force?: boolean,
     employees?: Awaited<ReturnType<ScheduleRepository["listActiveEmployees"]>>,
   ): Promise<void> {
-    const roster = employees ?? (await this.scheduleRepo.listActiveEmployees());
+    const roster = employees ?? (await this.scheduleRepo.listActiveEmployees(year, month));
     const block = t8BlockFromStart(startDate);
     for (const date of [block.t8First, block.t8Second, block.nd]) {
       if (isDateInScheduleMonth(date, year, month)) {
@@ -283,7 +306,7 @@ export class ManualScheduleEditUseCase {
   }
 
   private async buildValidation(month: NonNullable<Awaited<ReturnType<ManualScheduleEditRepository["findMonthById"]>>>) {
-    const employees = await this.scheduleRepo.listActiveEmployees();
+    const employees = await this.scheduleRepo.listActiveEmployees(month.year, month.month);
     const shifts = await this.scheduleRepo.listShifts();
     const shiftRestrictionRows = await this.scheduleRepo.listShiftRestrictionsForMonth(
       month.year,
@@ -346,16 +369,26 @@ export class ManualScheduleEditUseCase {
     scheduleMonthId: string,
     applied: number,
     warnings: string[],
+    cached?: {
+      employees?: Awaited<ReturnType<ScheduleRepository["listActiveEmployees"]>>;
+      shifts?: Awaited<ReturnType<ScheduleRepository["listShifts"]>>;
+    },
   ): Promise<ManualEditResult> {
     const month = await this.editRepo.findMonthById(scheduleMonthId);
     if (!month) throw new ScheduleMonthNotFoundError(scheduleMonthId);
 
-    const employees = await this.scheduleRepo.listActiveEmployees();
-    const shifts = await this.scheduleRepo.listShifts();
-    const operationalCadastros = await this.cadastroService.getOperationalCadastrosForMonth(
-      month.year,
-      month.month,
-    );
+    const [employees, shifts, operationalCadastros] = await Promise.all([
+      cached?.employees
+        ? Promise.resolve(cached.employees)
+        : this.scheduleRepo.listActiveEmployees(month.year, month.month),
+      cached?.shifts ? Promise.resolve(cached.shifts) : this.scheduleRepo.listShifts(),
+      this.cadastroService.getOperationalCadastrosForMonth(
+        month.year,
+        month.month,
+        undefined,
+        month.preAllocations,
+      ),
+    ]);
 
     const { context: domainContext } = buildContextFromDbParts({
       year: month.year,
@@ -370,14 +403,15 @@ export class ManualScheduleEditUseCase {
     const dbViolations = validationIssuesToDb(engineViolations, employees);
     await this.scheduleRepo.saveViolations(scheduleMonthId, dbViolations);
 
-    const monthWithViolations = await this.scheduleRepo.findMonthById(scheduleMonthId);
+    // Espelha T8/T8→ND e 6x1→FOLGA no mês seguinte após edição manual.
+    await this.scheduleRepo.syncCrossMonthContinuationsFromMonth(month.year, month.month);
 
     return {
       success: true,
       applied,
       conflicts: [],
       warnings,
-      scheduleMonth: monthWithViolations ?? month,
+      scheduleMonth: month,
       employees,
       shifts,
       assignments: month.assignments,

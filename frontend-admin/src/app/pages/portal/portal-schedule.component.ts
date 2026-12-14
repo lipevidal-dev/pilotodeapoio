@@ -1,11 +1,11 @@
-import { Component, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { CommonModule, NgTemplateOutlet } from '@angular/common';
 import { CardModule } from 'primeng/card';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import { concatMap, from, toArray } from 'rxjs';
+import { Subscription, concatMap, from, toArray } from 'rxjs';
 import { PortalService } from '../../services/portal.service';
 import {
   ScheduleGridComponent,
@@ -31,6 +31,7 @@ import {
 import { computeGridAuditTotals } from '../../utils/operational-audit.util';
 import { ScheduleExportService } from '../../services/schedule-export.service';
 import { ShiftSwapService } from '../../services/shift-swap.service';
+import { RealtimeUpdatesService } from '../../services/realtime-updates.service';
 import {
   portalPendingRequestLabel,
   portalPendingTypeFromCell,
@@ -60,6 +61,7 @@ export type PortalScheduleViewMode = 'planned' | 'executed';
   standalone: true,
   imports: [
     CommonModule,
+    NgTemplateOutlet,
     CardModule,
     ButtonModule,
     MessageModule,
@@ -75,7 +77,7 @@ export type PortalScheduleViewMode = 'planned' | 'executed';
   templateUrl: './portal-schedule.component.html',
   styleUrl: './portal-schedule.component.scss',
 })
-export class PortalScheduleComponent implements OnInit {
+export class PortalScheduleComponent implements OnInit, OnDestroy {
   @ViewChild(ScheduleGridComponent) scheduleGrid?: ScheduleGridComponent;
 
   private readonly portalService = inject(PortalService);
@@ -83,6 +85,8 @@ export class PortalScheduleComponent implements OnInit {
   private readonly messages = inject(MessageService);
   private readonly viewport = inject(ViewportService);
   private readonly exportService = inject(ScheduleExportService);
+  private readonly realtime = inject(RealtimeUpdatesService);
+  private realtimeSub?: Subscription;
 
   readonly isMobile = this.viewport.isMobile;
   readonly isSelectableCell = isSelectableCell;
@@ -99,15 +103,12 @@ export class PortalScheduleComponent implements OnInit {
   readonly executedScheduleData = signal<PortalScheduleResponse | null>(null);
   readonly scheduleView = signal<PortalScheduleViewMode>('planned');
   readonly employeeId = signal<string | null>(null);
+  readonly highlightSwapId = signal<string | null>(null);
 
   readonly isExecutedView = computed(() => this.scheduleView() === 'executed');
 
   readonly activeScheduleData = computed(() =>
     this.isExecutedView() ? this.executedScheduleData() : this.scheduleData(),
-  );
-
-  readonly pageEyebrow = computed(() =>
-    this.isExecutedView() ? 'Minha Escala Realizada' : 'Minha Escala Planejada',
   );
 
   readonly employeeType = computed((): EmployeeType => {
@@ -127,6 +128,7 @@ export class PortalScheduleComponent implements OnInit {
   readonly requestDialogVisible = signal(false);
   readonly requestDialogContext = signal<PortalRequestDialogContext | null>(null);
   readonly swapDialogVisible = signal(false);
+  readonly actionChoice = signal<{ day: number; employeeName: string; cell: ScheduleCellData } | null>(null);
   readonly swapDialogContext = signal<ShiftSwapDialogContext | null>(null);
   readonly submittingSwap = signal(false);
   readonly mobileSelectedDays = signal<Set<number>>(new Set());
@@ -141,9 +143,52 @@ export class PortalScheduleComponent implements OnInit {
     peer: { employeeId: string; employeeName: string; days: number[] } | null;
     selfDestDays: number[];
   }>({ ownDays: [], peer: null, selfDestDays: [] });
+  /** own = escolhendo origem; peer = escolhendo colega; self = destino na própria escala. */
+  readonly swapPhase = signal<'own' | 'peer' | 'self'>('own');
+  readonly swapSelectionActive = computed(() => {
+    const pick = this.swapPick();
+    return pick.ownDays.length > 0 || !!pick.peer || pick.selfDestDays.length > 0;
+  });
+  readonly canOfferPeerSwap = computed(() => {
+    const pick = this.swapPick();
+    return (
+      pick.ownDays.length > 0 &&
+      !!pick.peer &&
+      pick.peer.days.length === pick.ownDays.length
+    );
+  });
+  readonly canOfferSelfSwap = computed(() => {
+    const pick = this.swapPick();
+    return (
+      this.isApao() &&
+      pick.ownDays.length > 0 &&
+      pick.selfDestDays.length === pick.ownDays.length
+    );
+  });
+  readonly swapBarHint = computed(() => {
+    const pick = this.swapPick();
+    const own = pick.ownDays.length;
+    if (this.swapPhase() === 'self') {
+      const dest = pick.selfDestDays.length;
+      return dest === own
+        ? `Destino completo (${dest} dia(s)). Confirme a realocação.`
+        : `Seus dias: ${own}. Selecione ${own} dia(s) de destino na sua escala (${dest}/${own}).`;
+    }
+    if (!pick.peer) {
+      return own
+        ? `${own} dia(s) seu(s) selecionado(s). Clique nos dias do colega (mesma quantidade).`
+        : 'Clique nos seus dias e depois nos dias do colega.';
+    }
+    const peerN = pick.peer.days.length;
+    if (peerN === own) {
+      return `${own} dia(s) com ${pick.peer.employeeName}. Confirme a oferta.`;
+    }
+    return `Você: ${own} · ${pick.peer.employeeName}: ${peerN}. Selecione a mesma quantidade.`;
+  });
 
-  private clearSwapPick(): void {
+  clearSwapPick(): void {
     this.swapPick.set({ ownDays: [], peer: null, selfDestDays: [] });
+    this.swapPhase.set('own');
   }
   /** false = calendário pessoal; true = grade de toda a equipe */
   readonly mobileTeamView = signal(false);
@@ -178,8 +223,9 @@ export class PortalScheduleComponent implements OnInit {
       preAllocations: data.preAllocations,
       operationalCadastros: data.operationalCadastros,
       shifts: data.shifts,
-      // Troca de turno só aparece/age na escala realizada.
+        // Troca de turno só aparece/age na escala realizada.
       shiftSwaps: mySwaps,
+      highlightSwapId: this.isExecutedView() ? this.highlightSwapId() : null,
     });
     const scope = this.pdfExportScope();
     if (scope) {
@@ -250,6 +296,14 @@ export class PortalScheduleComponent implements OnInit {
       error: () => this.loadError.set('Não foi possível identificar seu cadastro de funcionário.'),
     });
     this.loadSchedule();
+    this.realtimeSub = this.realtime.changes$.subscribe(() => {
+      if (this.submittingRequest() || this.submittingSwap() || this.requestDialogVisible() || this.swapDialogVisible()) return;
+      this.loadSchedule();
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.realtimeSub?.unsubscribe();
   }
 
   loadSchedule(): void {
@@ -309,6 +363,7 @@ export class PortalScheduleComponent implements OnInit {
       return;
     }
     this.scheduleView.set(mode);
+    this.highlightSwapId.set(null);
     this.clearMobileSelection();
     this.mobileTeamView.set(false);
     if (mode === 'executed') {
@@ -326,6 +381,7 @@ export class PortalScheduleComponent implements OnInit {
       this.monthSig.set(m - 1);
     }
     this.clearMobileSelection();
+    this.highlightSwapId.set(null);
     this.loadSchedule();
   }
 
@@ -339,6 +395,7 @@ export class PortalScheduleComponent implements OnInit {
       this.monthSig.set(m + 1);
     }
     this.clearMobileSelection();
+    this.highlightSwapId.set(null);
     this.loadSchedule();
   }
 
@@ -347,6 +404,7 @@ export class PortalScheduleComponent implements OnInit {
     this.yearSig.set(now.getFullYear());
     this.monthSig.set(now.getMonth() + 1);
     this.clearMobileSelection();
+    this.highlightSwapId.set(null);
     this.loadSchedule();
   }
 
@@ -447,8 +505,7 @@ export class PortalScheduleComponent implements OnInit {
 
   isMobileDayTappable(cell: ScheduleCellData | null): boolean {
     if (this.isExecutedView()) {
-      // 1º passo: selecionar dia da própria escala (PAO e APAO).
-      return !!cell && this.isSwapOfferable(cell);
+      return !!cell;
     }
     if (!cell) return false;
     return isSelectableCell(cell) || !!portalPendingTypeFromCell(cell);
@@ -497,12 +554,17 @@ export class PortalScheduleComponent implements OnInit {
   onCellClicked(event: GridCellClickEvent): void {
     // Troca de turno só na escala realizada.
     if (this.isExecutedView()) {
-      if (event.cell.shiftSwap) {
-        this.clearSwapPick();
+      const picking = this.swapSelectionActive() || this.swapPhase() !== 'own';
+      if (!picking && event.cell.swapAppliedId) {
+        const id = event.cell.swapAppliedId;
+        this.highlightSwapId.set(this.highlightSwapId() === id ? null : id);
+        return;
+      }
+      if (event.cell.shiftSwap && !picking) {
         this.openSwapFromCell(event);
         return;
       }
-      if (!this.employeeId() || !this.isSwapOfferable(event.cell)) return;
+      if (!this.employeeId()) return;
       this.handleSwapCellClick(event);
       return;
     }
@@ -513,276 +575,124 @@ export class PortalScheduleComponent implements OnInit {
     this.openPendingRequest(event.day, event.employeeName, pendingType, event.cell.requestId);
   }
 
-  /**
-   * Multi-seleção com contagem igual nos dois lados.
-   * FA = bloco de 2: se ainda não há 2 dias no outro lado, avisa.
-   */
+  requestPreallocationFromChoice(): void {
+    const choice = this.actionChoice();
+    if (!choice) return;
+    const days = this.swapPick().ownDays.length ? [...this.swapPick().ownDays] : [choice.day];
+    this.actionChoice.set(null);
+    this.openRequestForDays(days, choice.employeeName);
+  }
+
+  continueSwapFromChoice(): void {
+    this.actionChoice.set(null);
+    this.swapPhase.set('peer');
+    if (this.isMobile()) this.mobileTeamView.set(true);
+  }
+
+  startSelfSwapFromBar(): void {
+    if (!this.isApao() || this.swapPick().ownDays.length < 1) return;
+    this.actionChoice.set(null);
+    this.swapPhase.set('self');
+    this.swapPick.update((p) => ({ ...p, peer: null, selfDestDays: [] }));
+  }
+
+  confirmSwapFromBar(): void {
+    const pick = this.swapPick();
+    if (this.canOfferPeerSwap() && pick.peer) {
+      this.openMultiPeerDialog(pick.ownDays, pick.peer);
+      return;
+    }
+    if (this.canOfferSelfSwap()) {
+      this.openMultiSelfDialog(pick.ownDays, pick.selfDestDays);
+    }
+  }
+
+  /** Sem restrição de tipo de dia. Cada clique alterna o dia. O popup de oferta só abre no botão. */
   private handleSwapCellClick(event: GridCellClickEvent): void {
     const ownId = this.employeeId();
     if (!ownId) return;
     const isOwn = event.employeeId === ownId;
-    const pick = this.swapPick();
-    const row = this.rowForEmployee(event.employeeId);
-    if (!row) return;
 
-    const faDays = this.resolveFaBlockDays(row, event.day, event.cell);
-    const isFa = faDays.length === 2;
-
-    // ——— Própria escala ———
     if (isOwn) {
-      const pickNow = this.swapPick();
-      const inOwn = pickNow.ownDays.includes(event.day);
-      const faFullyInOwn = isFa && faDays.every((d) => pickNow.ownDays.includes(d));
-
-      if (pickNow.selfDestDays.length > 0) {
-        this.handleSelfDestClick(event, row, faDays, isFa);
+      if (this.swapPhase() === 'self') {
+        this.toggleSelfDestDay(event.day);
         return;
       }
-
-      // APAO realocação: com FA (bloco de 2) na origem, clique fora inicia o destino.
-      if (
-        this.isApao() &&
-        this.ownSelectionIsFaBlock(pickNow.ownDays) &&
-        !inOwn &&
-        !faFullyInOwn
-      ) {
-        this.handleSelfDestClick(event, row, faDays, isFa);
+      this.toggleOwnDay(event.day);
+      const remaining = this.swapPick().ownDays;
+      if (remaining.length === 0) {
+        this.actionChoice.set(null);
+        this.swapPhase.set('own');
         return;
       }
-
-      this.toggleOwnDay(event.day, event.cell, row);
+      if (this.swapPhase() === 'own') {
+        this.actionChoice.set({
+          day: event.day,
+          employeeName: event.employeeName,
+          cell: event.cell,
+        });
+      }
       return;
     }
 
-    // ——— Colega ———
-    if (pick.ownDays.length < 1) {
+    if (this.swapPick().ownDays.length < 1) {
       this.messages.add({
         severity: 'warn',
         summary: 'Selecione primeiro os seus dias',
-        detail: 'Clique nos dias da sua escala e, em seguida, nos dias do colega (mesma quantidade).',
+        detail: 'Clique nos dias da sua escala (borda vermelha) e depois nos dias do colega.',
         life: 6000,
       });
       return;
     }
 
-    this.handlePeerClick(event, row, faDays, isFa);
+    this.actionChoice.set(null);
+    this.swapPhase.set('peer');
+    this.togglePeerDay(event);
   }
 
-  /** Só é bloco FA se os 2 dias consecutivos forem explicitamente FA (não F comum). */
-  private ownSelectionIsFaBlock(days: number[]): boolean {
-    if (days.length !== 2) return false;
-    const sorted = [...days].sort((a, b) => a - b);
-    if (sorted[1] !== sorted[0]! + 1) return false;
-    const row = this.employeeRow() ?? this.rowForEmployee(this.employeeId() ?? '');
-    if (!row) return false;
-    const a = row.cells[sorted[0]! - 1];
-    const b = row.cells[sorted[1]! - 1];
-    return this.isFaCell(a) && this.isFaCell(b);
-  }
-
-  /** APAO multi-seleciona origem (FA = 2 de uma vez); destino começa ao clicar fora da origem. */
-  private toggleOwnDay(day: number, cell: ScheduleCellData, row: EmployeeRowData): void {
+  private toggleOwnDay(day: number): void {
     const pick = this.swapPick();
-    const faDays = this.resolveFaBlockDays(row, day, cell);
-    const isFa = faDays.length === 2;
     let ownDays = [...pick.ownDays];
-
-    if (isFa) {
-      const allSelected = faDays.every((d) => ownDays.includes(d));
-      if (allSelected) {
-        ownDays = ownDays.filter((d) => !faDays.includes(d));
-        this.messages.add({
-          severity: 'info',
-          summary: 'Folga agrupada removida',
-          detail: 'Seleção da FA cancelada.',
-        });
-      } else {
-        for (const d of faDays) {
-          if (!ownDays.includes(d)) ownDays.push(d);
-        }
-        ownDays.sort((a, b) => a - b);
-        this.messages.add({
-          severity: 'info',
-          summary: 'Folga agrupada selecionada',
-          detail: `Dias ${faDays[0]}–${faDays[1]} (bloco de 2). Selecione 2 dias do colega (ou 2 na sua escala, APAO).`,
-          life: 7000,
-        });
-      }
-    } else if (ownDays.includes(day)) {
-      ownDays = ownDays.filter((d) => d !== day);
-    } else {
-      ownDays.push(day);
-      ownDays.sort((a, b) => a - b);
-      this.messages.add({
-        severity: 'info',
-        summary: `${ownDays.length} dia(s) selecionado(s)`,
-        detail: `Selecione ${ownDays.length} dia(s) do colega para trocar${
-          this.isApao() ? ', ou outros dias seus para realocar' : ''
-        }.`,
-        life: 6000,
-      });
+    if (ownDays.includes(day)) ownDays = ownDays.filter((d) => d !== day);
+    else ownDays = [...ownDays, day].sort((a, b) => a - b);
+    if (ownDays.length === 0) {
+      this.swapPick.set({ ownDays: [], peer: null, selfDestDays: [] });
+      this.swapPhase.set('own');
+      return;
     }
-
-    this.swapPick.set({ ownDays, peer: null, selfDestDays: [] });
+    this.swapPick.set({ ownDays, peer: pick.peer, selfDestDays: [] });
   }
 
-  private handleSelfDestClick(
-    event: GridCellClickEvent,
-    row: EmployeeRowData,
-    faDays: number[],
-    isFa: boolean,
-  ): void {
+  private toggleSelfDestDay(day: number): void {
     const pick = this.swapPick();
-    const needed = pick.ownDays.length;
+    if (pick.ownDays.includes(day)) {
+      this.messages.add({
+        severity: 'warn',
+        summary: 'Destino inválido',
+        detail: 'Escolha dias diferentes dos já selecionados na origem.',
+      });
+      return;
+    }
     let dest = [...pick.selfDestDays];
-
-    if (isFa) {
-      if (needed < 2) {
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Folga agrupada precisa de 2 dias',
-          detail: `Selecione mais ${2 - needed} dia(s) na origem antes de trocar com a FA.`,
-          life: 7000,
-        });
-        return;
-      }
-      if (needed - dest.length < 2) {
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Folga agrupada precisa de 2 dias',
-          detail: `Ainda faltam ${needed - dest.length} dia(s) no destino; a FA ocupa 2.`,
-          life: 7000,
-        });
-        return;
-      }
-      if (faDays.some((d) => pick.ownDays.includes(d))) {
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Destino inválido',
-          detail: 'O destino não pode sobrepor a origem.',
-        });
-        return;
-      }
-      for (const d of faDays) {
-        if (!dest.includes(d)) dest.push(d);
-      }
-    } else {
-      if (pick.ownDays.includes(event.day)) {
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Destino inválido',
-          detail: 'Escolha dias diferentes dos já selecionados na origem.',
-        });
-        return;
-      }
-      if (dest.includes(event.day)) {
-        dest = dest.filter((d) => d !== event.day);
-      } else if (dest.length >= needed) {
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Quantidade completa',
-          detail: `Já há ${needed} dia(s) de destino. Remova um para alterar.`,
-        });
-        return;
-      } else {
-        dest.push(event.day);
-      }
-    }
-
-    dest.sort((a, b) => a - b);
+    if (dest.includes(day)) dest = dest.filter((d) => d !== day);
+    else dest = [...dest, day].sort((a, b) => a - b);
     this.swapPick.set({ ...pick, peer: null, selfDestDays: dest });
-
-    if (dest.length === needed) {
-      this.openMultiSelfDialog(pick.ownDays, dest);
-    } else {
-      this.messages.add({
-        severity: 'info',
-        summary: `Destino ${dest.length}/${needed}`,
-        detail: `Selecione mais ${needed - dest.length} dia(s) na sua escala.`,
-        life: 5000,
-      });
-    }
   }
 
-  private handlePeerClick(
-    event: GridCellClickEvent,
-    row: EmployeeRowData,
-    faDays: number[],
-    isFa: boolean,
-  ): void {
+  private togglePeerDay(event: GridCellClickEvent): void {
     const pick = this.swapPick();
-    const needed = pick.ownDays.length;
     let peer = pick.peer;
     if (!peer || peer.employeeId !== event.employeeId) {
       peer = { employeeId: event.employeeId, employeeName: event.employeeName, days: [] };
     }
     let days = [...peer.days];
-
-    if (isFa) {
-      if (needed < 2) {
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Folga agrupada precisa de 2 dias',
-          detail: `Selecione mais ${2 - needed} dia(s) na sua escala antes de trocar com a FA.`,
-          life: 7000,
-        });
-        return;
-      }
-      const remaining = needed - days.length;
-      if (remaining < 2) {
-        this.messages.add({
-          severity: 'warn',
-          summary: 'Folga agrupada precisa de 2 dias',
-          detail:
-            remaining <= 0
-              ? 'A quantidade de destino já está completa.'
-              : `Falta ${remaining} dia no destino; a FA ocupa 2. Remova um dia ou selecione mais um na origem.`,
-          life: 7000,
-        });
-        return;
-      }
-      const allSelected = faDays.every((d) => days.includes(d));
-      if (allSelected) {
-        days = days.filter((d) => !faDays.includes(d));
-      } else {
-        for (const d of faDays) {
-          if (!days.includes(d)) days.push(d);
-        }
-      }
-    } else if (days.includes(event.day)) {
-      days = days.filter((d) => d !== event.day);
-    } else if (days.length >= needed) {
-      this.messages.add({
-        severity: 'warn',
-        summary: 'Quantidade completa',
-        detail: `Selecione exatamente ${needed} dia(s) do colega (já completos).`,
-      });
-      return;
-    } else {
-      days.push(event.day);
-    }
-
-    days.sort((a, b) => a - b);
+    if (days.includes(event.day)) days = days.filter((d) => d !== event.day);
+    else days = [...days, event.day].sort((a, b) => a - b);
     this.swapPick.set({
       ownDays: pick.ownDays,
       peer: { ...peer, days },
       selfDestDays: [],
     });
-
-    if (days.length === needed) {
-      this.openMultiPeerDialog(pick.ownDays, {
-        employeeId: peer.employeeId,
-        employeeName: peer.employeeName,
-        days,
-      });
-    } else {
-      this.messages.add({
-        severity: 'info',
-        summary: `Colega ${days.length}/${needed}`,
-        detail: `Selecione mais ${needed - days.length} dia(s) de ${event.employeeName}.`,
-        life: 5000,
-      });
-    }
   }
 
   private rowForEmployee(employeeId: string): EmployeeRowData | null {
@@ -808,7 +718,7 @@ export class PortalScheduleComponent implements OnInit {
         if (cell?.kind && cell.kind !== 'empty') {
           return cell.kind.replace(/-/g, ' ').toUpperCase();
         }
-        return '—';
+        return 'dia em branco';
       })
       .join('+');
   }
@@ -865,39 +775,15 @@ export class PortalScheduleComponent implements OnInit {
     this.swapDialogVisible.set(true);
   }
 
-  /** Dias do bloco FA (1 ou 2). Só expande se o vizinho também for FA — F comum fica 1 dia. */
-  private resolveFaBlockDays(
-    row: EmployeeRowData,
-    day: number,
-    cell: ScheduleCellData,
-  ): number[] {
-    if (!this.isFaCell(cell)) return [day];
-    const prev = day > 1 ? row.cells[day - 2] : null;
-    const next = row.cells[day] ?? null;
-    if (this.isFaCell(prev)) return [day - 1, day];
-    if (this.isFaCell(next)) return [day, day + 1];
-    return [day];
-  }
-
-  /** FA explícita na grade (não confunde com F / FOLGA comum). */
-  private isFaCell(cell: ScheduleCellData | null | undefined): boolean {
-    if (!cell) return false;
-    if (cell.kind === 'fa') return true;
-    if (cell.folgaBaseKind === 'fa') return true;
-    const disp = (cell.display ?? '').trim().toUpperCase();
-    if (disp === 'FA') return true;
-    const title = (cell.title ?? '').trim().toUpperCase();
-    return title === 'FA' || title.includes('FOLGA AGRUPADA');
-  }
-
-  /** Aplica efeito vermelho + estrelinha nos dias selecionados (origem e destino). */
+  /** Aplica box vermelho (próprio) e vermelho escuro (colega / destino). */
   private applySwapSourceHighlight(grid: ScheduleGridData): ScheduleGridData {
     const pick = this.swapPick();
     const empId = this.employeeId();
     if (!this.isExecutedView() || !empId) return grid;
     if (pick.ownDays.length < 1 && !pick.peer && pick.selfDestDays.length < 1) return grid;
 
-    const ownDays = new Set([...pick.ownDays, ...pick.selfDestDays]);
+    const ownDays = new Set(pick.ownDays);
+    const destDays = new Set(pick.selfDestDays);
     const peerId = pick.peer?.employeeId;
     const peerDays = new Set(pick.peer?.days ?? []);
 
@@ -913,10 +799,15 @@ export class PortalScheduleComponent implements OnInit {
             ...row,
             cells: row.cells.map((cell, idx) => {
               const day = idx + 1;
-              const selected =
-                (markOwn && ownDays.has(day)) || (markPeer && peerDays.has(day));
-              if (!selected) return cell;
-              return { ...cell, swapSelected: true };
+              const selectedOwn = markOwn && ownDays.has(day);
+              const selectedDest = markOwn && destDays.has(day);
+              const selectedPeer = markPeer && peerDays.has(day);
+              if (!selectedOwn && !selectedDest && !selectedPeer) return cell;
+              return {
+                ...cell,
+                swapSelected: true,
+                swapSelectedSide: selectedPeer || selectedDest ? 'peer' : 'own',
+              };
             }),
           };
         }),
@@ -1017,7 +908,6 @@ export class PortalScheduleComponent implements OnInit {
     this.swapDialogVisible.set(visible);
     if (!visible) {
       this.swapDialogContext.set(null);
-      this.clearSwapPick();
     }
   }
 
@@ -1048,8 +938,8 @@ export class PortalScheduleComponent implements OnInit {
             this.clearSwapPick();
             this.messages.add({
               severity: 'success',
-              summary: 'Aguardando admin',
-              detail: 'Realocação enviada. O administrador precisa aprovar.',
+              summary: 'Realocação aplicada',
+              detail: 'Os dias foram trocados na escala realizada.',
             });
             this.loadSchedule();
           },
@@ -1110,17 +1000,14 @@ export class PortalScheduleComponent implements OnInit {
     if (!id) return;
     this.submittingSwap.set(true);
     this.shiftSwapService.accept(id).subscribe({
-      next: (row) => {
+      next: () => {
         this.submittingSwap.set(false);
         this.swapDialogVisible.set(false);
         this.swapDialogContext.set(null);
-        const awaitingAdmin = row.status === 'AWAITING_ADMIN';
         this.messages.add({
           severity: 'success',
-          summary: awaitingAdmin ? 'Aceite registrado' : 'Troca aceita',
-          detail: awaitingAdmin
-            ? 'Aguardando aprovação do administrador.'
-            : 'A troca foi aplicada na escala realizada.',
+          summary: 'Troca aceita',
+          detail: 'A troca foi aplicada na escala realizada.',
         });
         this.loadSchedule();
       },
@@ -1243,6 +1130,7 @@ export class PortalScheduleComponent implements OnInit {
     if (!visible) {
       this.requestDialogContext.set(null);
       this.scheduleGrid?.clearSelection();
+      this.mobileSelectedDays.set(new Set());
     }
   }
 

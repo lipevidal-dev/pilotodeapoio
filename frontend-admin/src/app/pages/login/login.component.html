@@ -5,13 +5,17 @@
   <div class="login-shell">
     <p-card styleClass="login-card gol-card-accent">
       <div class="login-brand">
-        <img
-          class="login-logo"
-          src="assets/brand/logo-gol-placeholder.svg"
-          alt="Piloto de Apoio"
-        />
+        <div class="login-logo-wrap">
+          <img
+            class="login-logo"
+            [src]="brandLogoSrc"
+            [alt]="brandLogoAlt"
+          />
+          @if (natalSeason) {
+            <app-natal-logo-hat />
+          }
+        </div>
         <h1 class="login-title">Portal Escala PAO</h1>
-        <p class="login-subtitle">Acesso unificado — Administração e Colaboradores</p>
       </div>
 
       @if (errorMessage(); as msg) {
@@ -19,18 +23,20 @@
       }
 
       <form class="login-form" (ngSubmit)="submit()">
+        @if (!awaitingMfa()) {
         <div class="field">
-          <label for="email">E-mail</label>
+          <label for="login">Login</label>
           <input
             pInputText
-            id="email"
-            type="email"
-            name="email"
-            [(ngModel)]="email"
+            id="login"
+            type="text"
+            name="login"
+            [(ngModel)]="login"
             autocomplete="username"
-            placeholder="seu.email@gol.com.br"
             class="w-full"
             required
+            maxlength="20"
+            (input)="sanitizeLogin()"
           />
         </div>
 
@@ -47,21 +53,37 @@
             styleClass="w-full"
             inputStyleClass="w-full"
             required
+            [maxlength]="120"
           />
         </div>
+        } @else {
+          <div class="field field--mfa">
+            @if (mfaSetupQrCode()) {
+              <p>Cadastre sua conta do Portal Escala PAO no Microsoft Authenticator. A conta corporativa da GOL é um cadastro separado.</p>
+              <p>No aplicativo, toque em +, escolha Outra conta e leia o QR Code abaixo.</p>
+              <img [src]="mfaSetupQrCode()" alt="QR Code do Microsoft Authenticator" width="240" height="240" />
+              <small>Chave manual: <code>{{ mfaManualKey() }}</code></small>
+              <small>Se estiver acessando pelo próprio celular, use a opção de inserir a chave manualmente no Authenticator. Depois volte a esta página para confirmar o código.</small>
+            } @else {
+              <p>Abra o cadastro Portal Escala PAO no Authenticator e use o código dessa conta. O mesmo cadastro serve para entrar pelo computador e pelo celular.</p>
+              <small>Esse cadastro não aparece no aplicativo ou você trocou de celular? Solicite ao administrador a redefinição do Authenticator da sua conta para cadastrar um novo QR Code.</small>
+            }
+            <label for="mfaCode">Código do Microsoft Authenticator</label>
+            <input pInputText id="mfaCode" name="mfaCode" [(ngModel)]="mfaCode"
+              inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"
+              placeholder="000000" class="mfa-code-input" required />
+            <small>Digite o código de 6 dígitos do Portal Escala PAO exibido no aplicativo.</small>
+          </div>
+        }
 
         <p-button
           type="submit"
-          label="Entrar"
+          [label]="awaitingMfa() ? 'Verificar código' : 'Entrar'"
           styleClass="btn-gol-primary login-submit w-full"
           [loading]="loading()"
           [disabled]="showTransition()"
         />
       </form>
-
-      <p class="login-footnote">
-        Ambiente local — admin: admin&#64;escala.local · colaborador: funcionario&#64;escala.local
-      </p>
     </p-card>
   </div>
   }

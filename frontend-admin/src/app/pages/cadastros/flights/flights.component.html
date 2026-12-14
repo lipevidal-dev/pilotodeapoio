@@ -1,6 +1,12 @@
 <h1 class="page-title">Voos</h1>
 <p class="page-subtitle">Dias de voo bloqueiam alocação no motor — selecione várias datas</p>
 
+<app-portal-pending-requests-card
+  [types]="pendingTypes"
+  [filterEmployeeId]="filterEmployeeId()"
+  (decided)="load()"
+/>
+
 <p-card styleClass="gol-card-accent">
   <div class="filter-bar">
     <app-cadastro-employee-filter
@@ -45,7 +51,7 @@
         <col />
         <col />
         <col style="width: 3rem" />
-        <col style="width: 3rem" />
+        <col />
       </colgroup>
     </ng-template>
     <ng-template pTemplate="header">
@@ -55,7 +61,7 @@
         <th>Descrição</th>
         <th>Origem</th>
         <th class="col-selection"><p-tableHeaderCheckbox /></th>
-        <th class="col-actions"></th>
+        <th class="actions-header">Ações</th>
       </tr>
     </ng-template>
     <ng-template pTemplate="body" let-row>
@@ -65,7 +71,7 @@
         <td>{{ row.description ?? '—' }}</td>
         <td><p-tag [value]="row.source" severity="info" /></td>
         <td class="col-selection"><p-tableCheckbox [value]="row" /></td>
-        <td class="col-actions">
+        <td class="actions-cell">
           <p-button icon="pi pi-pencil" severity="secondary" [text]="true" (onClick)="openEdit(row)" />
           <p-button icon="pi pi-trash" severity="danger" [text]="true" (onClick)="confirmDelete(row)" />
         </td>

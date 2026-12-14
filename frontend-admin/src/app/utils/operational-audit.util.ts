@@ -1,10 +1,12 @@
-import type { ScheduleAssignmentRow } from '../models/api.models';
+import type { Employee, ScheduleAssignmentRow } from '../models/api.models';
 import type {
   EmployeeRowData,
   EmployeeSummaryStats,
   ScheduleCellData,
   ScheduleGridData,
 } from '../models/schedule-grid.models';
+import { baseShiftCode } from './instruction-shift.util';
+import { isEmployeeInInstructionOnDate } from './instruction-period.util';
 
 export type OperationalStatus = 'OK' | 'ATENÇÃO' | 'CRÍTICO';
 export type ViolationLevel = 'CRITICAL' | 'WARNING' | 'INFO';
@@ -35,6 +37,8 @@ export interface GridAuditTotals {
   coverageT8: number;
   /** Dia do mês → turnos PAO faltando naquele dia. */
   coverageGapDays: Record<number, PaoCoverageShift[]>;
+  /** Dia do mês → turnos de cobertura com 2+ PAOs (fora de instrução). */
+  coverageSurplusDays: Record<number, PaoCoverageShift[]>;
 }
 
 export interface EmployeeOperationalEvaluation {
@@ -461,20 +465,55 @@ function dateKeyFromAssignment(dateIso: string): string {
   return `${y}-${m}-${day}`;
 }
 
+function buildEmployeeById(
+  employees: Employee[],
+  assignments: ScheduleAssignmentRow[],
+): Map<string, Employee> {
+  const map = new Map<string, Employee>();
+  for (const employee of employees) {
+    map.set(employee.id, employee);
+  }
+  for (const assignment of assignments) {
+    if (assignment.employee && !map.has(assignment.employeeId)) {
+      map.set(assignment.employeeId, assignment.employee);
+    }
+  }
+  return map;
+}
+
+/** Turno que conta para cobertura PAO — respeita período de instrução por data. */
+export function resolvePaoCoverageShift(
+  assignment: ScheduleAssignmentRow,
+  isoDate: string,
+  employeeById: Map<string, Employee>,
+): PaoCoverageShift | null {
+  const employee = employeeById.get(assignment.employeeId);
+  if (employee && isEmployeeInInstructionOnDate(employee, isoDate)) {
+    return null;
+  }
+
+  const base = baseShiftCode(assignment.shiftCode ?? '');
+  if (base === 'T6' || base === 'T7' || base === 'T8') {
+    return base;
+  }
+  return null;
+}
+
 function buildPaoCoverageByDay(
   assignments: ScheduleAssignmentRow[],
   paoIds: Set<string>,
+  employeeById: Map<string, Employee>,
 ): { t6: Set<number>; t7: Set<number>; t8: Set<number> } {
   const covered = { t6: new Set<number>(), t7: new Set<number>(), t8: new Set<number>() };
   for (const a of assignments) {
     if (!paoIds.has(a.employeeId)) continue;
-    const key = dateKeyFromAssignment(a.date);
-    const [, , dayStr] = key.split('-');
+    const isoDate = dateKeyFromAssignment(a.date);
+    const [, , dayStr] = isoDate.split('-');
     const day = Number(dayStr);
-    const code = (a.shiftCode ?? '').toUpperCase();
-    if (code === 'T6') covered.t6.add(day);
-    if (code === 'T7') covered.t7.add(day);
-    if (code === 'T8') covered.t8.add(day);
+    const shift = resolvePaoCoverageShift(a, isoDate, employeeById);
+    if (shift === 'T6') covered.t6.add(day);
+    if (shift === 'T7') covered.t7.add(day);
+    if (shift === 'T8') covered.t8.add(day);
   }
   return covered;
 }
@@ -483,9 +522,11 @@ export function computeCoverageGapsByDay(
   daysInMonth: number,
   assignments: ScheduleAssignmentRow[],
   paoIds: Set<string>,
+  employees: Employee[] = [],
 ): Record<number, PaoCoverageShift[]> {
   if (daysInMonth === 0) return {};
-  const covered = buildPaoCoverageByDay(assignments, paoIds);
+  const employeeById = buildEmployeeById(employees, assignments);
+  const covered = buildPaoCoverageByDay(assignments, paoIds, employeeById);
   const gaps: Record<number, PaoCoverageShift[]> = {};
   for (let day = 1; day <= daysInMonth; day++) {
     const missing: PaoCoverageShift[] = [];
@@ -497,17 +538,66 @@ export function computeCoverageGapsByDay(
   return gaps;
 }
 
+/**
+ * Dias com 2+ PAOs no mesmo turno de cobertura (T6/T7/T8).
+ * Quem está em período de instrução não entra na contagem.
+ */
+export function computeCoverageSurplusByDay(
+  daysInMonth: number,
+  assignments: ScheduleAssignmentRow[],
+  paoIds: Set<string>,
+  employees: Employee[] = [],
+): Record<number, PaoCoverageShift[]> {
+  if (daysInMonth === 0) return {};
+  const employeeById = buildEmployeeById(employees, assignments);
+  const counts = new Map<string, Set<string>>();
+
+  for (const a of assignments) {
+    if (!paoIds.has(a.employeeId)) continue;
+    const isoDate = dateKeyFromAssignment(a.date);
+    const [, , dayStr] = isoDate.split('-');
+    const day = Number(dayStr);
+    if (day < 1 || day > daysInMonth) continue;
+    const shift = resolvePaoCoverageShift(a, isoDate, employeeById);
+    if (!shift) continue;
+    const key = `${day}:${shift}`;
+    let employeesOnShift = counts.get(key);
+    if (!employeesOnShift) {
+      employeesOnShift = new Set();
+      counts.set(key, employeesOnShift);
+    }
+    employeesOnShift.add(a.employeeId);
+  }
+
+  const surplus: Record<number, PaoCoverageShift[]> = {};
+  for (const [key, employeeIds] of counts) {
+    if (employeeIds.size < 2) continue;
+    const [dayStr, shift] = key.split(':') as [string, PaoCoverageShift];
+    const day = Number(dayStr);
+    const list = surplus[day] ?? [];
+    if (!list.includes(shift)) list.push(shift);
+    surplus[day] = list;
+  }
+
+  for (const day of Object.keys(surplus)) {
+    surplus[Number(day)].sort();
+  }
+  return surplus;
+}
+
 export function computeCoveragePercents(
   year: number,
   month: number,
   daysInMonth: number,
   assignments: ScheduleAssignmentRow[],
   paoIds: Set<string>,
+  employees: Employee[] = [],
 ): { t6: number; t7: number; t8: number } {
   void year;
   void month;
   if (daysInMonth === 0) return { t6: 0, t7: 0, t8: 0 };
-  const covered = buildPaoCoverageByDay(assignments, paoIds);
+  const employeeById = buildEmployeeById(employees, assignments);
+  const covered = buildPaoCoverageByDay(assignments, paoIds, employeeById);
 
   const pct = (n: number) => Math.round((n / daysInMonth) * 100);
   return {
@@ -520,6 +610,7 @@ export function computeCoveragePercents(
 export function computeGridAuditTotals(
   grid: ScheduleGridData,
   assignments: ScheduleAssignmentRow[] = [],
+  employees: Employee[] = [],
 ): GridAuditTotals {
   let totalTurnos = 0;
   let totalDiasTrabalhados = 0;
@@ -562,11 +653,19 @@ export function computeGridAuditTotals(
     grid.daysInMonth,
     assignments,
     paoIds,
+    employees,
   );
   const coverageGapDays = computeCoverageGapsByDay(
     grid.daysInMonth,
     assignments,
     paoIds,
+    employees,
+  );
+  const coverageSurplusDays = computeCoverageSurplusByDay(
+    grid.daysInMonth,
+    assignments,
+    paoIds,
+    employees,
   );
 
   return {
@@ -585,6 +684,7 @@ export function computeGridAuditTotals(
     coverageT7: coverage.t7,
     coverageT8: coverage.t8,
     coverageGapDays,
+    coverageSurplusDays,
   };
 }
 

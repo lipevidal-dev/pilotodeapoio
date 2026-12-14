@@ -13,6 +13,7 @@ export const BLOCK_TYPES = new Set([
   "ND",
   "CMA",
   "OUTRO",
+  "REUNIÃO DE ASSUNTOS",
   "FOLGA AGRUPADA",
   "FOLGA ANIVERSÁRIO",
 ]);
@@ -53,6 +54,7 @@ export const PROTECTED_PREALLOC_TYPES = new Set([
   "CMA",
   "VOO",
   "OUTRO",
+  "REUNIÃO DE ASSUNTOS",
 ]);
 
 export const PAO_COVERAGE_SHIFTS = ["T6", "T7", "T8"] as const;

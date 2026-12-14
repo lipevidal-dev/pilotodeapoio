@@ -1,33 +1,18 @@
 <div class="escala-page">
-  <div class="escala-page-head">
-    <div class="escala-page-head__text">
-      <h1 class="page-title">{{ pageTitle() }}</h1>
-      <p class="page-subtitle">{{ pageSubtitle() }}</p>
-    </div>
-
-    <nav class="escala-view-tabs" aria-label="Tipo de escala">
-      <button
-        type="button"
-        class="escala-view-tab"
-        [class.escala-view-tab--active]="scheduleView() === 'planned'"
-        (click)="setScheduleView('planned')"
-      >
-        <i class="pi pi-calendar" aria-hidden="true"></i>
-        <span>Planejada</span>
-      </button>
-      @if (canViewExecutedSchedule()) {
-        <button
-          type="button"
-          class="escala-view-tab"
-          [class.escala-view-tab--active]="scheduleView() === 'executed'"
-          (click)="setScheduleView('executed')"
-        >
-          <i class="pi pi-check-circle" aria-hidden="true"></i>
-          <span>Realizada</span>
-        </button>
-      }
-    </nav>
-  </div>
+  @if (highlightSwapId() && isExecutedView()) {
+    <p-message
+      severity="info"
+      text="Detalhamento de uma troca: os dias daquele registro estão grifados em vermelho."
+      styleClass="swap-highlight-banner"
+    />
+    <p-button
+      label="Ver todas as trocas do mês"
+      icon="pi pi-times"
+      [text]="true"
+      size="small"
+      (onClick)="clearHighlightSwap()"
+    />
+  }
 
 <p-card id="escala-print-root" styleClass="grid-card gol-card-accent escala-operacional-card">
 
@@ -41,11 +26,32 @@
 
           <i class="pi pi-table" aria-hidden="true"></i>
 
-          <span class="escala-toolbar__label">{{ isExecutedView() ? 'Realizada' : 'Planejada' }}</span>
-
           <span class="escala-toolbar__period">{{ periodLabel() }}</span>
 
         </div>
+
+        <nav class="escala-view-tabs escala-view-tabs--toolbar" aria-label="Tipo de escala">
+          <button
+            type="button"
+            class="escala-view-tab"
+            [class.escala-view-tab--active]="scheduleView() === 'planned'"
+            (click)="setScheduleView('planned')"
+          >
+            <i class="pi pi-calendar" aria-hidden="true"></i>
+            <span>Planejada</span>
+          </button>
+          <button
+            type="button"
+            class="escala-view-tab"
+            [class.escala-view-tab--active]="scheduleView() === 'executed'"
+            [disabled]="!canViewExecutedSchedule()"
+            [title]="canViewExecutedSchedule() ? 'Escala realizada' : 'Disponível após publicar a escala planejada'"
+            (click)="setScheduleView('executed')"
+          >
+            <i class="pi pi-check-circle" aria-hidden="true"></i>
+            <span>Realizada</span>
+          </button>
+        </nav>
 
 
 
@@ -82,11 +88,21 @@
 
                 <div class="escala-coverage__stats">
 
-                  <div
+                  <button
+
+                    type="button"
 
                     class="escala-coverage__stat"
 
                     [class.escala-coverage__stat--ok]="totals.coverageT6 >= 100"
+
+                    [class.escala-coverage__stat--active]="isCoverageShiftHidden('T6')"
+
+                    [attr.aria-pressed]="isCoverageShiftHidden('T6')"
+
+                    [title]="isCoverageShiftHidden('T6') ? 'Mostrar T6 novamente' : 'Ocultar T6 da visualização'"
+
+                    (click)="toggleCoverageShiftFilter('T6')"
 
                   >
 
@@ -94,13 +110,23 @@
 
                     <span class="escala-coverage__pct">{{ totals.coverageT6 }}%</span>
 
-                  </div>
+                  </button>
 
-                  <div
+                  <button
+
+                    type="button"
 
                     class="escala-coverage__stat"
 
                     [class.escala-coverage__stat--ok]="totals.coverageT7 >= 100"
+
+                    [class.escala-coverage__stat--active]="isCoverageShiftHidden('T7')"
+
+                    [attr.aria-pressed]="isCoverageShiftHidden('T7')"
+
+                    [title]="isCoverageShiftHidden('T7') ? 'Mostrar T7 novamente' : 'Ocultar T7 da visualização'"
+
+                    (click)="toggleCoverageShiftFilter('T7')"
 
                   >
 
@@ -108,13 +134,23 @@
 
                     <span class="escala-coverage__pct">{{ totals.coverageT7 }}%</span>
 
-                  </div>
+                  </button>
 
-                  <div
+                  <button
+
+                    type="button"
 
                     class="escala-coverage__stat"
 
                     [class.escala-coverage__stat--ok]="totals.coverageT8 >= 100"
+
+                    [class.escala-coverage__stat--active]="isCoverageShiftHidden('T8')"
+
+                    [attr.aria-pressed]="isCoverageShiftHidden('T8')"
+
+                    [title]="isCoverageShiftHidden('T8') ? 'Mostrar T8 novamente' : 'Ocultar T8 da visualização'"
+
+                    (click)="toggleCoverageShiftFilter('T8')"
 
                   >
 
@@ -122,7 +158,7 @@
 
                     <span class="escala-coverage__pct">{{ totals.coverageT8 }}%</span>
 
-                  </div>
+                  </button>
 
                 </div>
 
@@ -439,6 +475,8 @@
           #scheduleGrid
 
           [grid]="grid"
+          [previousGrid]="showPlanningContext() ? previousGrid() : null"
+          [preferredShifts]="showPlanningContext() ? monthlyPreferences() : null"
 
           [auditTotals]="gridAuditTotals()"
 
@@ -457,8 +495,11 @@
           [hideSummaryToolbar]="true"
 
           [summaryVisible]="summaryVisible()"
+          [showCmte]="showCmte()"
+          [remoteCursors]="visibleRemoteCursors()"
 
           (summaryVisibleChange)="summaryVisible.set($event)"
+          (cmteVisibilityChange)="showCmte.set($event)"
 
           (selectionCompleted)="onSelectionCompleted($event)"
 
@@ -467,6 +508,7 @@
           (moveRequested)="onMoveRequested($event)"
 
           (cellClicked)="onPendingCellClicked($event)"
+          (cellHovered)="onGridCellHovered($event)"
 
         />
 

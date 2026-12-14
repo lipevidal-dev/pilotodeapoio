@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EmployeeUseCase } from "../application/use-cases/employee.use-case.js";
 import { isoDateKey } from "../domain/rules/date-keys.js";
 import type { EmployeeRepository } from "../infrastructure/repositories/employee.repository.js";
 import type { RoleRepository } from "../infrastructure/repositories/role.repository.js";
 import type { Employee, Role } from "@prisma/client";
+
+vi.mock("../application/services/birthday-fani-sync.service.js", () => ({
+  birthdayFaniSyncService: {
+    syncForEmployee: vi.fn(async () => undefined),
+  },
+}));
 
 function mockRole(): Role {
   return {
@@ -24,7 +30,20 @@ describe("Campo aniversário — funcionário", () => {
     const stored: { birthDate?: Date | null } = {};
     const repo = {
       findAll: async () => [],
-      findById: async () => null,
+      findById: async () => ({
+        id: "e1",
+        name: "PAO Test",
+        type: "PAO" as const,
+        roleId: role.id,
+        birthDate: stored.birthDate,
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        role,
+        flightRestrictions: [],
+        shiftRestrictions: [],
+        preferredShifts: [],
+      }),
       create: async (data: { birthDate?: string | null }) => {
         stored.birthDate = data.birthDate ? new Date(`${data.birthDate}T12:00:00.000Z`) : null;
         return {
@@ -80,10 +99,10 @@ describe("Campo aniversário — funcionário", () => {
       role,
     };
 
-    let patchedBirth: Date | null | undefined;
+    let patchedBirth: Date | null | undefined = row.birthDate;
     const repo = {
       findAll: async () => [],
-      findById: async () => row,
+      findById: async () => ({ ...row, birthDate: patchedBirth ?? null }),
       create: async () => row,
       update: async (_id: string, data: { birthDate?: string | null }) => {
         if (data.birthDate === null) {

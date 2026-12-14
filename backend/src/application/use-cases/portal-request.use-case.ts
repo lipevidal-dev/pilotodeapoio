@@ -65,6 +65,7 @@ export type PortalRequestType =
   | "CURSO"
   | "CMA"
   | "OUTRO"
+  | "REUNIAO_ASSUNTOS"
   | "FOLGA"
   | "FS"
   | "FA"
@@ -77,6 +78,7 @@ const PAO_PORTAL_REQUEST_TYPES = new Set<PortalRequestType>([
   "FP",
   "VOO",
   "OUTRO",
+  "REUNIAO_ASSUNTOS",
   "FERIAS",
 ]);
 
@@ -85,6 +87,8 @@ const APAO_PORTAL_REQUEST_TYPES = new Set<PortalRequestType>([
   "FA",
   "TURNO",
   "OUTRO",
+  "REUNIAO_ASSUNTOS",
+  "FERIAS",
 ]);
 
 const PORTAL_REQUEST_TO_PREALLOC_LABEL: Record<
@@ -95,6 +99,7 @@ const PORTAL_REQUEST_TO_PREALLOC_LABEL: Record<
   CURSO: "CURSO",
   CMA: "CMA",
   OUTRO: "OUTRO",
+  REUNIAO_ASSUNTOS: "REUNIÃO DE ASSUNTOS",
   FOLGA: "FOLGA",
   FS: "FOLGA SOCIAL",
   FA: "FOLGA AGRUPADA",
@@ -113,6 +118,7 @@ function portalTypeFromPreAllocationLabel(label: string): PortalRequestType | nu
     "CURSO ONLINE": "CURSO",
     CMA: "CMA",
     OUTRO: "OUTRO",
+    "REUNIÃO DE ASSUNTOS": "REUNIAO_ASSUNTOS",
     FOLGA: "FOLGA",
     "FOLGA SOCIAL": "FS",
     FS: "FS",
@@ -154,7 +160,7 @@ export type RegisteredApaoPortalFolgaRow = {
   year: number;
   month: number;
   date: string;
-  type: Exclude<PortalRequestType, "FP" | "VOO" | "SIMULADOR" | "CURSO" | "CMA" | "OUTRO" | "FERIAS" | "TURNO">;
+  type: Exclude<PortalRequestType, "FP" | "VOO" | "SIMULADOR" | "CURSO" | "CMA" | "OUTRO" | "REUNIAO_ASSUNTOS" | "FERIAS" | "TURNO">;
   notes?: string | null;
   source: "pre_allocation";
 };
@@ -491,7 +497,25 @@ export class PortalRequestUseCase {
     if (input.type === "FERIAS") {
       const row = await this.findPendingVacationCovering(input.employeeId, input.date);
       if (!row) throw new PortalRequestNotFoundError();
-      await vacationRepo.update(row.id, { status: "REJECTED" });
+      // Recusa de férias é definitiva. Além do pedido, elimina qualquer marcação
+      // legada de férias que já tenha sido materializada na escala planejada.
+      await prisma.$transaction([
+        prisma.vacation.delete({ where: { id: row.id } }),
+        prisma.preAllocation.deleteMany({
+          where: {
+            employeeId: row.employeeId,
+            date: { gte: row.startDate, lte: row.endDate },
+            label: { contains: "FERIA", mode: "insensitive" },
+          },
+        }),
+        prisma.scheduleAssignment.deleteMany({
+          where: {
+            employeeId: row.employeeId,
+            date: { gte: row.startDate, lte: row.endDate },
+            label: { contains: "FERIA", mode: "insensitive" },
+          },
+        }),
+      ]);
       return { rejected: true, type: input.type };
     }
 

@@ -63,6 +63,7 @@ export interface EmployeeApiRecord {
   seniorityLabel: string;
 
   active: boolean;
+  inactiveAt: string | null;
 
   birthDate: string | null;
 
@@ -83,6 +84,16 @@ export interface EmployeeApiRecord {
   fcfSchedule: FcfScheduleSummary[];
 
   inInstruction: boolean;
+
+  instructionStartDate: string | null;
+
+  instructionEndDate: string | null;
+
+  manualScheduleOnly: boolean;
+
+  isCmte: boolean;
+
+  portalLogin: string | null;
 
   createdAt: string;
 
@@ -113,6 +124,8 @@ type EmployeeWithRole = Employee & {
   preferredShifts?: PreferredShiftWithShift[];
 
   specificShiftRequests?: SpecificShiftRequestWithShift[];
+
+  users?: Array<{ id: string; email: string }>;
 
 };
 
@@ -153,6 +166,7 @@ export function employeeToApi(row: EmployeeWithRole, shiftById?: Map<string, Shi
     seniorityLabel: formatSeniorityLabel(cargoCode, row.seniorityNumber),
 
     active: row.active,
+    inactiveAt: row.inactiveAt ? isoDateKey(row.inactiveAt) : null,
 
     birthDate: row.birthDate ? isoDateKey(row.birthDate) : null,
 
@@ -202,6 +216,16 @@ export function employeeToApi(row: EmployeeWithRole, shiftById?: Map<string, Shi
     })),
 
     inInstruction: row.inInstruction ?? false,
+
+    instructionStartDate: row.instructionStartDate ? isoDateKey(row.instructionStartDate) : null,
+
+    instructionEndDate: row.instructionEndDate ? isoDateKey(row.instructionEndDate) : null,
+
+    manualScheduleOnly: row.manualScheduleOnly ?? false,
+
+    isCmte: row.isCmte ?? false,
+
+    portalLogin: row.users?.[0]?.email ?? null,
 
     createdAt: row.createdAt.toISOString(),
 

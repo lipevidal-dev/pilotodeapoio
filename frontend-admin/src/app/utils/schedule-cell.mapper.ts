@@ -7,7 +7,9 @@ import type {
 } from '../models/api.models';
 import { compareEmployeesBySeniority } from './employee-sort.util';
 import { buildCellHoverDetail, type CellHoverContext } from './schedule-cell-hover.util';
-import { baseShiftCode, isInstructionShiftCode } from './instruction-shift.util';
+import { baseShiftCode, isInstructionShiftCode, isStationShiftCode, toInstructionShiftCode } from './instruction-shift.util';
+import { isEmployeeInInstructionOnDate } from './instruction-period.util';
+import { formatApprovedSwapHover } from './shift-swap-summary.util';
 
 import type {
 
@@ -77,6 +79,24 @@ export function mapShiftToCell(shiftCode: string): ScheduleCellData {
   return { display: code, kind: 'shift', title: `Turno ${code}` };
 }
 
+function normalizeCellForInstructionPeriod(
+  cell: ScheduleCellData,
+  employee: Employee,
+  isoDate: string,
+): ScheduleCellData {
+  const inInstruction = isEmployeeInInstructionOnDate(employee, isoDate);
+
+  if (cell.kind === 'instruction-shift' && !inInstruction) {
+    return mapShiftToCell(baseShiftCode(cell.display));
+  }
+
+  if (cell.kind === 'shift' && inInstruction && isStationShiftCode(cell.display)) {
+    return mapShiftToCell(toInstructionShiftCode(cell.display));
+  }
+
+  return cell;
+}
+
 
 
 export function mapLabelToCell(label: string, notes?: string | null): ScheduleCellData {
@@ -103,6 +123,7 @@ export function mapLabelToCell(label: string, notes?: string | null): ScheduleCe
 
   if (n.includes('SIMULADOR')) return { display: 'SIM', kind: 'simulador', title: label };
 
+  if (n === 'CURSO ONLINE' || n.includes('CURSO ONLINE')) return { display: 'CRS', kind: 'curso-online', title: label };
   if (n.includes('CURSO')) return { display: 'CRS', kind: 'curso', title: label };
 
   if (n.includes('CMA')) return { display: 'CMA', kind: 'cma', title: label };
@@ -112,7 +133,21 @@ export function mapLabelToCell(label: string, notes?: string | null): ScheduleCe
     return { display: 'OTR', kind: 'outro', title: desc || 'Outro' };
   }
 
-  if (n === 'ND') return { display: 'ND', kind: 'nd', title: label };
+  if (n === 'REUNIAO DE ASSUNTOS') {
+    return { display: 'RA', kind: 'reuniao-assuntos', title: 'Reunião de assuntos' };
+  }
+
+  if (n === 'TURNO') {
+    return { display: 'TRN', kind: 'shift', title: 'Turno' };
+  }
+
+  if (n === 'ND' || n.includes('ND CONTINUIDADE') || n.startsWith('ND ')) {
+    return { display: 'ND', kind: 'nd', title: label };
+  }
+
+  if (n === 'T6' || n === 'T7' || n === 'T8' || n === 'T9') {
+    return mapShiftToCell(n);
+  }
 
   if (n.includes('FOLGA')) return { display: 'F', kind: 'folga', title: label };
 
@@ -132,6 +167,7 @@ const CANONICAL_OPERATIONAL_LABELS = new Set([
   'CURSO',
   'CMA',
   'OUTRO',
+  'REUNIAO DE ASSUNTOS',
 ]);
 
 function normalizeLabelKey(label: string): string {
@@ -151,6 +187,8 @@ function isCanonicalOperationalLabel(label: string): boolean {
   if (n.includes('CURSO')) return true;
   if (n === 'CMA') return true;
   if (n === 'OUTRO') return true;
+  if (n === 'REUNIAO DE ASSUNTOS') return true;
+  if (n === 'TURNO') return true;
   if (n.includes('FOLGA PEDIDA') || n === 'FP') return true;
   return false;
 }
@@ -168,6 +206,8 @@ export function sanitizeAssignmentForGrid(
 /** Labels gerados pelo motor em preAllocations que devem aparecer na grade visual. */
 const GENERATOR_PREALLOC_DISPLAY_LABELS = new Set([
   'ND',
+  'ND CONTINUIDADE',
+  'T8',
   'FOLGA',
   'FOLGA SOCIAL',
   'FOLGA AGRUPADA',
@@ -179,20 +219,48 @@ const GENERATOR_PREALLOC_DISPLAY_LABELS = new Set([
 function isGeneratorPreallocDisplayLabel(label: string): boolean {
   const n = normalizeLabelKey(label);
   if (GENERATOR_PREALLOC_DISPLAY_LABELS.has(n)) return true;
+  if (n.includes('ND CONTINUIDADE') || n === 'ND') return true;
   if (n.includes('FOLGA ANIVERS')) return true;
   if (n.includes('FOLGA') && !n.includes('PEDIDA')) return true;
   return false;
 }
 
-/** Cadastros operacionais e FP manual persistidos em preAllocations. */
+/** Cadastros operacionais persistidos em preAllocations (espelho da realizada e cadastros manuais). */
 function isCadastroPreallocDisplayLabel(label: string): boolean {
   const n = normalizeLabelKey(label);
+  if (n.includes('FERIAS')) return true;
+  if (n.includes('VOO')) return true;
+  if (n.includes('FOLGA PEDIDA') || n === 'FP') return true;
   if (n === 'SIMULADOR' || n.includes('SIMULADOR')) return true;
   if (n === 'CURSO' || n.includes('CURSO')) return true;
   if (n === 'CMA') return true;
   if (n === 'OUTRO') return true;
-  if (n === 'FP' || n.includes('FOLGA PEDIDA')) return true;
+  if (n === 'REUNIAO DE ASSUNTOS') return true;
+  if (n === 'TURNO') return true;
   return false;
+}
+
+function buildPendingPortalPreallocSourceMap(
+  preAllocations: PreAllocationRow[],
+): Map<string, OperationalLabelSource[]> {
+  const map = new Map<string, OperationalLabelSource[]>();
+
+  for (const row of preAllocations) {
+    if (!(row.notes ?? '').startsWith('__PENDING__')) continue;
+    const key = `${row.employeeId}|${dateKey(row.date)}`;
+    const labels = map.get(key) ?? [];
+    labels.push({
+      label: row.label,
+      notes: row.notes ?? null,
+      startTime: row.startTime ?? null,
+      endTime: row.endTime ?? null,
+      countsAsShift: row.countsAsShift ?? false,
+      requestStatus: 'PENDING',
+      requestId: row.id,
+    });
+    map.set(key, labels);
+  }
+  return map;
 }
 
 function buildCadastroPreallocSourceMap(
@@ -202,6 +270,7 @@ function buildCadastroPreallocSourceMap(
 
   for (const row of preAllocations) {
     if (!isCadastroPreallocDisplayLabel(row.label)) continue;
+    if ((row.notes ?? '').startsWith('__PENDING__')) continue;
     const key = `${row.employeeId}|${dateKey(row.date)}`;
     const labels = map.get(key) ?? [];
     labels.push({
@@ -209,6 +278,7 @@ function buildCadastroPreallocSourceMap(
       notes: row.notes ?? null,
       startTime: row.startTime ?? null,
       endTime: row.endTime ?? null,
+      countsAsShift: row.countsAsShift ?? false,
     });
     map.set(key, labels);
   }
@@ -218,7 +288,8 @@ function buildCadastroPreallocSourceMap(
 export function labelDisplayPriority(label: string): number {
   const n = normalizeText(label);
   if (n.includes('FERIAS')) return 100;
-  if (n === 'ND') return 95;
+  if (n === 'ND' || n.includes('ND CONTINUIDADE') || n.startsWith('ND ')) return 95;
+  if (n === 'T8' || n === 'T6' || n === 'T7' || n === 'T9') return 15;
   if (n === 'FP' || n.includes('FOLGA PEDIDA')) return 90;
   if (n === 'FANI' || n.includes('FOLGA ANIVERS')) return 80;
   if (n.includes('SIMULADOR')) return 70;
@@ -226,6 +297,7 @@ export function labelDisplayPriority(label: string): number {
   if (n.includes('CMA')) return 50;
   if (n.includes('VOO')) return 40;
   if (n === 'OUTRO') return 30;
+  if (n === 'REUNIAO DE ASSUNTOS') return 29;
   if (n === 'FS' || n === 'FOLGA SOCIAL') return 28;
   if (n === 'FA' || n === 'FOLGA AGRUPADA') return 27;
   if (n.includes('FOLGA')) return 26;
@@ -269,12 +341,17 @@ export interface OperationalLabelSource {
   notes?: string | null;
   startTime?: string | null;
   endTime?: string | null;
+  requestStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  requestId?: string;
+  vacationColorIndex?: number;
+  countsAsShift?: boolean;
 }
 
 interface ResolvedCellCandidate {
   priority: number;
   cell: ScheduleCellData;
   hover: CellHoverContext;
+  requestId?: string;
 }
 
 function withHoverDetail(cell: ScheduleCellData, hover: CellHoverContext): ScheduleCellData {
@@ -296,6 +373,16 @@ function hoverForOperational(source: OperationalLabelSource): CellHoverContext {
   };
 }
 
+function applyPendingState(cell: ScheduleCellData, pending: boolean): ScheduleCellData {
+  if (!pending) return cell;
+  const suffix = ' (aguardando aprovação)';
+  return {
+    ...cell,
+    requestPending: true,
+    title: cell.title ? `${cell.title}${suffix}` : `Solicitação${suffix}`,
+  };
+}
+
 export function resolveScheduleCell(
   assignment: ScheduleAssignmentRow | undefined,
   operationalSources: OperationalLabelSource[],
@@ -304,10 +391,16 @@ export function resolveScheduleCell(
   const candidates: ResolvedCellCandidate[] = [];
 
   for (const source of operationalSources) {
+    const mapped = mapLabelToCell(source.label, source.notes);
+    const pending = source.requestStatus === 'PENDING';
+    const colored = mapped.kind === 'ferias' && !pending && source.vacationColorIndex !== undefined
+      ? { ...mapped, vacationColorIndex: source.vacationColorIndex }
+      : mapped;
     candidates.push({
-      priority: labelDisplayPriority(source.label),
-      cell: mapLabelToCell(source.label, source.notes),
+      priority: labelDisplayPriority(source.label) + (pending ? 10 : 0),
+      cell: applyPendingState({ ...colored, countsAsShift: source.countsAsShift === true }, pending),
       hover: hoverForOperational(source),
+      requestId: pending ? source.requestId : undefined,
     });
   }
 
@@ -333,7 +426,11 @@ export function resolveScheduleCell(
   }
 
   const winner = candidates.sort((a, b) => b.priority - a.priority)[0];
-  return withHoverDetail(winner.cell, winner.hover);
+  const cell = withHoverDetail(winner.cell, winner.hover);
+  if (winner.requestId) {
+    return { ...cell, requestId: winner.requestId };
+  }
+  return cell;
 }
 
 
@@ -344,7 +441,7 @@ function computeDisplayWorkDays(stats: EmployeeSummaryStats): number {
     stats.nd +
     stats.voos +
     stats.simuladores +
-    stats.cursos +
+    (stats.cursos - stats.cursosComoTurno) +
     stats.cma +
     stats.outros
   );
@@ -489,6 +586,10 @@ function countForSummary(cell: ScheduleCellData, stats: EmployeeSummaryStats): v
     case 'curso':
 
       stats.cursos++;
+      if (cell.countsAsShift) {
+        stats.turnos++;
+        stats.cursosComoTurno++;
+      }
 
       break;
 
@@ -554,6 +655,8 @@ function emptySummary(): EmployeeSummaryStats {
     simuladores: 0,
 
     cursos: 0,
+
+    cursosComoTurno: 0,
 
     cma: 0,
 
@@ -651,11 +754,16 @@ function buildEmployeeRow(
   const summary = emptySummary();
 
   for (let day = 1; day <= days; day++) {
-    const key = `${employee.id}|${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const cell = resolveScheduleCell(
-      sanitizeAssignmentForGrid(assignmentMap.get(key)),
-      operationalSourceMap.get(key) ?? [],
-      shiftTimes,
+    const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const key = `${employee.id}|${isoDate}`;
+    const cell = normalizeCellForInstructionPeriod(
+      resolveScheduleCell(
+          sanitizeAssignmentForGrid(assignmentMap.get(key)),
+          operationalSourceMap.get(key) ?? [],
+          shiftTimes,
+        ),
+      employee,
+      isoDate,
     );
     cells.push(cell);
   }
@@ -679,6 +787,8 @@ function buildEmployeeRow(
 
     type: employee.type,
 
+    isCmte: employee.isCmte ?? false,
+
     cells,
 
     summary,
@@ -697,6 +807,24 @@ export interface BuildGridInput {
   preAllocations: PreAllocationRow[];
   operationalCadastros?: OperationalCadastroRow[];
   shifts?: Shift[];
+  shiftSwaps?: Array<{
+    id: string;
+    kind?: 'PEER' | 'SELF' | string;
+    date: string;
+    targetDate?: string | null;
+    pairLength?: number;
+    requesterDates?: string[];
+    targetDates?: string[];
+    requesterEmployeeId: string;
+    requesterName: string;
+    requesterShiftCode: string;
+    targetEmployeeId: string;
+    targetName: string;
+    targetShiftCode: string;
+    status: 'OFFERED' | 'AWAITING_ADMIN' | 'APPROVED' | string;
+  }>;
+  /** Ao setar, a grade grifa só essa troca (box vermelho). */
+  highlightSwapId?: string | null;
 }
 
 
@@ -704,6 +832,7 @@ export interface BuildGridInput {
 function buildOperationalSourceMap(
   operationalCadastros: OperationalCadastroRow[] | undefined,
   preAllocById: Map<string, PreAllocationRow>,
+  vacationColorByEmployee: ReadonlyMap<string, number>,
 ): Map<string, OperationalLabelSource[]> {
   const map = new Map<string, OperationalLabelSource[]>();
 
@@ -711,15 +840,37 @@ function buildOperationalSourceMap(
     const key = `${row.employeeId}|${dateKey(row.date)}`;
     const labels = map.get(key) ?? [];
     const pre = row.source === 'pre_allocation' ? preAllocById.get(row.id) : undefined;
+    const requestStatus = row.metadata?.['requestStatus'] as OperationalLabelSource['requestStatus'] | undefined;
+    const requestId = row.metadata?.['requestId'] as string | undefined;
+    const isApprovedVacation = normalizeLabelKey(row.label).includes('FERIAS') && requestStatus !== 'PENDING';
     labels.push({
       label: row.label,
       notes: row.notes ?? pre?.notes ?? null,
       startTime: pre?.startTime ?? null,
       endTime: pre?.endTime ?? null,
+      countsAsShift: pre?.countsAsShift ?? false,
+      requestStatus,
+      requestId,
+      ...(isApprovedVacation ? { vacationColorIndex: vacationColorByEmployee.get(row.employeeId) } : {}),
     });
     map.set(key, labels);
   }
   return map;
+}
+
+/** Atribui uma variação azul estável por colaborador com férias aprovadas no mês. */
+function vacationColorIndexes(
+  operationalCadastros: OperationalCadastroRow[] | undefined,
+): Map<string, number> {
+  const employeeIds = [...new Set(
+    (operationalCadastros ?? [])
+      .filter((row) =>
+        normalizeLabelKey(row.label).includes('FERIAS') &&
+        row.metadata?.['requestStatus'] !== 'PENDING',
+      )
+      .map((row) => row.employeeId),
+  )].sort();
+  return new Map(employeeIds.map((employeeId, index) => [employeeId, index]));
 }
 
 /** ND e folgas geradas pelo motor vêm em preAllocations — não em operationalCadastros. */
@@ -730,6 +881,7 @@ function buildGeneratorPreallocSourceMap(
 
   for (const row of preAllocations) {
     if (!isGeneratorPreallocDisplayLabel(row.label)) continue;
+    if ((row.notes ?? '').startsWith('__PENDING__')) continue;
     const key = `${row.employeeId}|${dateKey(row.date)}`;
     const labels = map.get(key) ?? [];
     labels.push({
@@ -755,8 +907,386 @@ function mergeSourceMaps(
   return merged;
 }
 
+function applyShiftSwapsToRows(
+  rows: EmployeeRowData[],
+  year: number,
+  month: number,
+  shiftSwaps: BuildGridInput['shiftSwaps'],
+): void {
+  if (!shiftSwaps?.length) return;
+  const rowById = new Map(rows.map((r) => [r.employeeId, r]));
+  const days = daysInMonth(year, month);
+
+  const activeSwaps = shiftSwaps.filter(
+    (s) => s.status === 'OFFERED' || s.status === 'AWAITING_ADMIN',
+  );
+  // Cor estável por par: mesma cor nos dois lados; pares diferentes = cores diferentes.
+  const colorBySwapId = new Map(
+    [...activeSwaps]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((s, i) => [s.id, i % 8] as const),
+  );
+
+  const markCell = (
+    row: EmployeeRowData | undefined,
+    day: number,
+    meta: NonNullable<ScheduleCellData['shiftSwap']>,
+    title: string,
+    hoverDetail: string,
+  ) => {
+    if (!row || day < 1 || day > days || !row.cells[day - 1]) return;
+    const cell = row.cells[day - 1]!;
+    row.cells[day - 1] = {
+      ...cell,
+      shiftSwap: meta,
+      title,
+      hoverDetail,
+    };
+  };
+
+  const partAt = (joined: string | undefined, index: number): string => {
+    const parts = (joined ?? '')
+      .split('+')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return '';
+    return parts[Math.min(index, parts.length - 1)] ?? '';
+  };
+
+  const preferCode = (cellDisplay: string | undefined, stored: string): string => {
+    const disp = (cellDisplay ?? '').trim();
+    if (disp && disp.toLowerCase() !== 'em branco') return disp;
+    const s = (stored ?? '').trim();
+    if (s && s.toLowerCase() !== 'em branco') return s;
+    return disp || s || '';
+  };
+
+  for (const swap of shiftSwaps) {
+    if (swap.status !== 'OFFERED' && swap.status !== 'AWAITING_ADMIN') continue;
+
+    const sourceDays = daysFromIsoList(
+      swap.requesterDates,
+      swap.date,
+      swap.pairLength ?? 1,
+      year,
+      month,
+    );
+    const targetDays = daysFromIsoList(
+      swap.targetDates,
+      swap.targetDate ?? swap.date,
+      swap.pairLength ?? 1,
+      year,
+      month,
+    );
+    if (sourceDays.length < 1 || targetDays.length < 1) continue;
+    const n = Math.min(sourceDays.length, targetDays.length);
+    const colorIndex = colorBySwapId.get(swap.id) ?? 0;
+
+    if (swap.kind === 'SELF') {
+      const row = rowById.get(swap.requesterEmployeeId);
+      const statusLabel = 'Realocação na própria escala';
+      for (let i = 0; i < n; i++) {
+        const sDay = sourceDays[i]!;
+        const tDay = targetDays[i]!;
+        const srcCode = preferCode(row?.cells[sDay - 1]?.display, partAt(swap.requesterShiftCode, i));
+        const dstCode = preferCode(row?.cells[tDay - 1]?.display, partAt(swap.targetShiftCode, i));
+        markCell(
+          row,
+          sDay,
+          {
+            id: swap.id,
+            status: swap.status,
+            role: 'requester',
+            counterpartName: 'sua escala',
+            counterpartShiftCode: dstCode,
+            ownShiftCode: srcCode,
+            requesterName: swap.requesterName,
+            targetName: swap.requesterName,
+            requesterShiftCode: srcCode,
+            targetShiftCode: dstCode,
+            sourceDate: swap.date,
+            targetDate: swap.targetDate,
+            colorIndex,
+          },
+          `${statusLabel}: ${srcCode} ↔ ${dstCode}`,
+          `${statusLabel}\n${srcCode} ↔ ${dstCode}`,
+        );
+        markCell(
+          row,
+          tDay,
+          {
+            id: swap.id,
+            status: swap.status,
+            role: 'requester',
+            counterpartName: 'sua escala',
+            counterpartShiftCode: srcCode,
+            ownShiftCode: dstCode,
+            requesterName: swap.requesterName,
+            targetName: swap.requesterName,
+            requesterShiftCode: srcCode,
+            targetShiftCode: dstCode,
+            sourceDate: swap.date,
+            targetDate: swap.targetDate,
+            colorIndex,
+          },
+          `${statusLabel}: destino ↔ origem`,
+          `${statusLabel}\n${dstCode} ↔ ${srcCode}`,
+        );
+      }
+      continue;
+    }
+
+    const requesterRow = rowById.get(swap.requesterEmployeeId);
+    const targetRow = rowById.get(swap.targetEmployeeId);
+    const statusLabel =
+      swap.status === 'OFFERED'
+        ? 'Troca ofertada (aguardando colaborador)'
+        : 'Troca aceita';
+    const destDateLabel = swap.targetDate ?? swap.date;
+
+    for (let i = 0; i < n; i++) {
+      const sDay = sourceDays[i]!;
+      const tDay = targetDays[i]!;
+      const reqCode = preferCode(
+        requesterRow?.cells[sDay - 1]?.display,
+        partAt(swap.requesterShiftCode, i),
+      );
+      const tgtCode = preferCode(
+        targetRow?.cells[tDay - 1]?.display,
+        partAt(swap.targetShiftCode, i),
+      );
+      markCell(
+        requesterRow,
+        sDay,
+        {
+          id: swap.id,
+          status: swap.status,
+          role: 'requester',
+          counterpartName: swap.targetName,
+          counterpartShiftCode: tgtCode,
+          ownShiftCode: reqCode,
+          requesterName: swap.requesterName,
+          targetName: swap.targetName,
+          requesterShiftCode: reqCode,
+          targetShiftCode: tgtCode,
+          sourceDate: swap.date,
+          targetDate: destDateLabel,
+          colorIndex,
+        },
+        `${statusLabel}: ${swap.requesterName} (solicitante) ${reqCode} com ${tgtCode} ${swap.targetName}`,
+        `${statusLabel}\n${swap.requesterName} (solicitante) ${reqCode} com ${tgtCode} ${swap.targetName}`,
+      );
+      markCell(
+        targetRow,
+        tDay,
+        {
+          id: swap.id,
+          status: swap.status,
+          role: 'target',
+          counterpartName: swap.requesterName,
+          counterpartShiftCode: reqCode,
+          ownShiftCode: tgtCode,
+          requesterName: swap.requesterName,
+          targetName: swap.targetName,
+          requesterShiftCode: reqCode,
+          targetShiftCode: tgtCode,
+          sourceDate: swap.date,
+          targetDate: destDateLabel,
+          colorIndex,
+        },
+        `${statusLabel}: ${swap.requesterName} (solicitante) ${reqCode} com ${tgtCode} ${swap.targetName}`,
+        `${statusLabel}\n${swap.requesterName} (solicitante) ${reqCode} com ${tgtCode} ${swap.targetName}`,
+      );
+    }
+  }
+}
+
+function isoDayKey(iso: string | null | undefined): string {
+  return String(iso ?? '').slice(0, 10);
+}
+
+function isNoOpSelfSwap(swap: NonNullable<BuildGridInput['shiftSwaps']>[number]): boolean {
+  if (swap.kind !== 'SELF') return false;
+  const source =
+    swap.requesterDates?.length ? swap.requesterDates : swap.date ? [swap.date] : [];
+  const target =
+    swap.targetDates?.length
+      ? swap.targetDates
+      : swap.targetDate
+        ? [swap.targetDate]
+        : swap.date
+          ? [swap.date]
+          : [];
+  if (source.length < 1 || source.length !== target.length) return false;
+  return source.every((d, i) => isoDayKey(d) === isoDayKey(target[i]));
+}
+
+/** Marca células de trocas já aprovadas (canto vermelho discreto) só no mês/dias da troca. */
+function applyApprovedSwapMarksToRows(
+  rows: EmployeeRowData[],
+  year: number,
+  month: number,
+  shiftSwaps: BuildGridInput['shiftSwaps'],
+  highlightSwapId?: string | null,
+): void {
+  if (!shiftSwaps?.length) return;
+  const rowById = new Map(rows.map((r) => [r.employeeId, r]));
+  const days = daysInMonth(year, month);
+
+  const partAt = (joined: string | undefined, index: number): string => {
+    const parts = (joined ?? '')
+      .split('+')
+      .map((p) => p.trim())
+      .filter((p) => p && p !== '—' && p !== '-');
+    if (parts.length === 0) return '';
+    return parts[Math.min(index, parts.length - 1)] ?? '';
+  };
+
+  const markApplied = (
+    row: EmployeeRowData | undefined,
+    day: number,
+    swapId: string,
+    highlight: boolean,
+    hoverDetail: string,
+    receivedToken: string,
+  ) => {
+    if (!row || day < 1 || day > days || !row.cells[day - 1]) return;
+    const cell = row.cells[day - 1]!;
+    // Não sobrescreve destaque de troca ainda ativa.
+    if (cell.shiftSwap) return;
+    const empty = !cell.display || cell.kind === 'empty';
+    const filled = empty && receivedToken ? mapShiftToCell(receivedToken) : null;
+    row.cells[day - 1] = {
+      ...(filled ?? cell),
+      swapApplied: true,
+      swapAppliedId: swapId,
+      swapHighlighted: highlight || cell.swapHighlighted,
+      title: 'Troca aceita',
+      hoverDetail,
+    };
+  };
+
+  for (const swap of shiftSwaps) {
+    if (swap.status !== 'APPROVED') continue;
+    if (isNoOpSelfSwap(swap)) continue;
+
+    const sourceDays = daysFromIsoList(
+      swap.requesterDates,
+      swap.date,
+      swap.pairLength ?? 1,
+      year,
+      month,
+    );
+    const targetDays = daysFromIsoList(
+      swap.targetDates,
+      swap.targetDate ?? swap.date,
+      swap.pairLength ?? 1,
+      year,
+      month,
+    );
+    if (sourceDays.length < 1 && targetDays.length < 1) continue;
+    const n = Math.max(sourceDays.length, targetDays.length);
+    const highlight = !!highlightSwapId && swap.id === highlightSwapId;
+    const hoverDetail = formatApprovedSwapHover(swap);
+
+    if (highlightSwapId && !highlight) {
+      // Detalhamento de um registro: lingueta só daquela troca.
+      continue;
+    }
+
+    if (swap.kind === 'SELF') {
+      const row = rowById.get(swap.requesterEmployeeId);
+      for (let i = 0; i < n; i++) {
+        if (sourceDays[i]) {
+          markApplied(
+            row,
+            sourceDays[i]!,
+            swap.id,
+            highlight,
+            hoverDetail,
+            partAt(swap.targetShiftCode, i),
+          );
+        }
+        if (targetDays[i]) {
+          markApplied(
+            row,
+            targetDays[i]!,
+            swap.id,
+            highlight,
+            hoverDetail,
+            partAt(swap.requesterShiftCode, i),
+          );
+        }
+      }
+      continue;
+    }
+
+    const requesterRow = rowById.get(swap.requesterEmployeeId);
+    const targetRow = rowById.get(swap.targetEmployeeId);
+    const involvedDays = [...new Set([...sourceDays, ...targetDays])];
+    for (const day of involvedDays) {
+      const targetIdx = targetDays.indexOf(day);
+      const sourceIdx = sourceDays.indexOf(day);
+      // Quem pede recebe o que o colega tinha NAQUELE calendário (dia ofertado pelo colega).
+      markApplied(
+        requesterRow,
+        day,
+        swap.id,
+        highlight,
+        hoverDetail,
+        targetIdx >= 0 ? partAt(swap.targetShiftCode, targetIdx) : '',
+      );
+      markApplied(
+        targetRow,
+        day,
+        swap.id,
+        highlight,
+        hoverDetail,
+        sourceIdx >= 0 ? partAt(swap.requesterShiftCode, sourceIdx) : '',
+      );
+    }
+  }
+}
+
+export function daysFromIsoList(
+  dates: string[] | undefined | null,
+  fallbackStart: string | null | undefined,
+  _pairLength: number,
+  year?: number,
+  month?: number,
+): number[] {
+  const monthPrefix =
+    year != null && month != null ? `${year}-${String(month).padStart(2, '0')}-` : null;
+  const inMonth = (iso: string): boolean => {
+    if (!monthPrefix) return true;
+    return String(iso).slice(0, 10).startsWith(monthPrefix);
+  };
+
+  if (dates && dates.length > 0) {
+    return dates
+      .filter(inMonth)
+      .map((d) => Number(String(d).slice(8, 10)))
+      .filter((d) => Number.isInteger(d) && d >= 1);
+  }
+  if (!fallbackStart || !inMonth(fallbackStart)) return [];
+  const start = Number(String(fallbackStart).slice(8, 10));
+  if (!Number.isInteger(start) || start < 1) return [];
+  // Um dia por data — não expande bloco consecutivo (troca é por dia).
+  return [start];
+}
+
 export function buildScheduleGrid(input: BuildGridInput): ScheduleGridData {
-  const { year, month, employees, assignments, preAllocations, operationalCadastros, shifts } = input;
+  const {
+    year,
+    month,
+    employees,
+    assignments,
+    preAllocations,
+    operationalCadastros,
+    shifts,
+    shiftSwaps,
+    highlightSwapId,
+  } = input;
   const days = daysInMonth(year, month);
   const shiftTimes = shiftTimesByCode(shifts);
   const dayNumbers = Array.from({ length: days }, (_, i) => i + 1);
@@ -771,12 +1301,16 @@ export function buildScheduleGrid(input: BuildGridInput): ScheduleGridData {
   }
 
   const preAllocById = new Map(preAllocations.map((p) => [p.id, p]));
+  const vacationColorByEmployee = vacationColorIndexes(operationalCadastros);
 
   const operationalSourceMap = mergeSourceMaps(
-    buildOperationalSourceMap(operationalCadastros, preAllocById),
+    buildOperationalSourceMap(operationalCadastros, preAllocById, vacationColorByEmployee),
     mergeSourceMaps(
-      buildCadastroPreallocSourceMap(preAllocations),
-      buildGeneratorPreallocSourceMap(preAllocations),
+      buildPendingPortalPreallocSourceMap(preAllocations),
+      mergeSourceMaps(
+        buildCadastroPreallocSourceMap(preAllocations),
+        buildGeneratorPreallocSourceMap(preAllocations),
+      ),
     ),
   );
 
@@ -802,6 +1336,7 @@ export function buildScheduleGrid(input: BuildGridInput): ScheduleGridData {
   const allEmployees = [...employeeById.values()].sort(compareEmployeesBySeniority);
 
   const paoRows: EmployeeRowData[] = [];
+  const cmteRows: EmployeeRowData[] = [];
   const apaoRows: EmployeeRowData[] = [];
 
   for (const emp of allEmployees) {
@@ -814,12 +1349,23 @@ export function buildScheduleGrid(input: BuildGridInput): ScheduleGridData {
       operationalSourceMap,
       shiftTimes,
     );
-    if (emp.type === 'PAO') {
+    if (emp.type === 'PAO' && emp.isCmte) {
+      cmteRows.push(row);
+    } else if (emp.type === 'PAO') {
       paoRows.push(row);
     } else {
       apaoRows.push(row);
     }
   }
+
+  applyShiftSwapsToRows([...paoRows, ...cmteRows, ...apaoRows], year, month, shiftSwaps);
+  applyApprovedSwapMarksToRows(
+    [...paoRows, ...cmteRows, ...apaoRows],
+    year,
+    month,
+    shiftSwaps,
+    highlightSwapId,
+  );
 
 
 
@@ -828,6 +1374,12 @@ export function buildScheduleGrid(input: BuildGridInput): ScheduleGridData {
   if (paoRows.length) {
 
     groups.push({ type: 'PAO', label: 'PAO', rows: paoRows });
+
+  }
+
+  if (cmteRows.length) {
+
+    groups.push({ type: 'CMTE', label: 'CMTE', rows: cmteRows });
 
   }
 
@@ -859,16 +1411,32 @@ export function buildScheduleGrid(input: BuildGridInput): ScheduleGridData {
 
 
 
-export function cellKindClass(kind: ScheduleCellKind, display?: string): string {
-  if (kind === 'empty') return 'cell-empty';
-  if (kind === 'instruction-shift') return 'cell-instruction';
-  if (kind === 'fp-weekend' || kind === 'folga-weekend') return 'cell-folga-weekend';
-  if (kind === 'shift' && display) {
-    const code = display.toUpperCase();
-    if (code === 'T6' || code === 'T7' || code === 'T8' || code === 'T9') {
-      return `cell-${code.toLowerCase()}`;
-    }
+export function cellKindClass(
+  kind: ScheduleCellKind,
+  display?: string,
+  requestPending?: boolean,
+  vacationColorIndex?: number,
+): string {
+  const base =
+    kind === 'empty'
+      ? 'cell-empty'
+      : kind === 'instruction-shift'
+        ? 'cell-instruction'
+        : kind === 'fp-weekend' || kind === 'folga-weekend'
+          ? 'cell-folga-weekend'
+          : kind === 'shift' && display
+            ? (() => {
+                const code = display.toUpperCase();
+                if (code === 'T6' || code === 'T7' || code === 'T8' || code === 'T9') {
+                  return `cell-${code.toLowerCase()}`;
+                }
+                return `cell-${kind}`;
+              })()
+            : `cell-${kind}`;
+  if (requestPending) return `${base} cell-pending`;
+  if (kind === 'ferias' && vacationColorIndex !== undefined) {
+    return `${base} cell-ferias-${vacationColorIndex % 5}`;
   }
-  return `cell-${kind}`;
+  return base;
 }
 

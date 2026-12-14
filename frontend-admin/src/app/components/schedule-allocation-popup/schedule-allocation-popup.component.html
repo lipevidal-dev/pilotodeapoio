@@ -7,7 +7,7 @@
   [closeOnEscape]="true"
   [dismissableMask]="true"
   [showHeader]="false"
-  [style]="{ width: '26rem' }"
+  [style]="{ width: '34rem', maxWidth: '94vw' }"
   styleClass="allocation-dialog"
   (onHide)="onDialogHide()"
 >
@@ -31,18 +31,40 @@
     </header>
 
     <div class="alloc-body">
-      <label class="alloc-label" for="alloc-type-select">Tipo de alocação</label>
-      <p-select
-        inputId="alloc-type-select"
-        [options]="selectOptions()"
-        [ngModel]="selectedOption()"
-        (ngModelChange)="selectedOption.set($event)"
-        optionLabel="label"
-        optionValue="key"
-        placeholder="Selecione uma opção"
-        class="alloc-select w-full"
-        appendTo="body"
-      />
+      <section class="alloc-section" *ngIf="shiftOptions().length">
+        <h3 class="alloc-section-title">Turnos</h3>
+        <div class="alloc-options-grid">
+          <button *ngFor="let option of shiftOptions()" type="button" class="alloc-option"
+            [class.selected]="selectedOption() === option.key" [ngClass]="optionClass(option.key)"
+            (click)="choose(option.key)">
+            <span class="alloc-option-code">{{ option.key === 'T8_BLOCK' ? 'T8+' : option.key }}</span>
+            <span class="alloc-option-label">{{ option.label }}</span>
+          </button>
+        </div>
+      </section>
+      <section class="alloc-section" *ngIf="operationalOptions().length">
+        <h3 class="alloc-section-title">Pré-alocações</h3>
+        <div class="alloc-options-grid">
+          <button *ngFor="let option of operationalOptions()" type="button" class="alloc-option"
+            [class.selected]="selectedOption() === option.key" [ngClass]="optionClass(option.key)"
+            (click)="choose(option.key)">
+            <span class="alloc-option-code">{{ option.key === 'REUNIAO_ASSUNTOS' ? 'RA' : option.key === 'CURSO_ONLINE' ? 'CRS' : option.key }}</span>
+            <span class="alloc-option-label">{{ option.label }}</span>
+          </button>
+        </div>
+      </section>
+      <button type="button" class="alloc-clear" [class.selected]="selectedOption() === 'CLEAR'"
+        (click)="choose('CLEAR')"><i class="pi pi-eraser"></i> Limpar período</button>
+      <div class="alloc-notes" *ngIf="hasNotesField()">
+        <label for="allocationNotes">Observação (opcional)</label>
+        <textarea id="allocationNotes" rows="3" maxlength="500"
+          [value]="notes()" (input)="notes.set($any($event.target).value)"
+          placeholder="Informe uma observação para esta pré-alocação"></textarea>
+      </div>
+      <label class="alloc-count-shift" *ngIf="isCourseSelected()">
+        <input type="checkbox" [checked]="countsAsShift()" (change)="countsAsShift.set($any($event.target).checked)" />
+        <span><b>Contabilizar como turno</b><small>Este curso será somado no total de turnos do resumo.</small></span>
+      </label>
     </div>
 
     <footer class="alloc-footer">

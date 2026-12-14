@@ -47,6 +47,7 @@ export class ExecutedScheduleUseCase {
         date: row.date,
         label: row.label,
         notes: row.notes,
+        countsAsShift: row.countsAsShift,
         startTime: row.startTime,
         endTime: row.endTime,
       })),
@@ -78,7 +79,7 @@ export class ExecutedScheduleUseCase {
     }
 
     const [employees, cadastros] = await Promise.all([
-      this.scheduleRepo.listActiveEmployees(),
+      this.scheduleRepo.listActiveEmployees(year, month),
       this.cadastroService.getOperationalCadastrosForMonth(year, month),
     ]);
     const employeeTypeById = new Map(employees.map((e) => [e.id, e.type]));
@@ -104,6 +105,36 @@ export class ExecutedScheduleUseCase {
     await shiftSwapUseCase.reapplyApprovedForMonth(year, month);
   }
 
+  /**
+   * Completa o espelho na publicação sem tocar no que já foi realizado.
+   * PAO recebe turnos, férias e itens que contam como turno; APAO recebe a escala completa.
+   * O restante da realizada permanece intacto.
+   */
+  async syncMissingShiftBearingAllocationsFromPublished(year: number, month: number) {
+    const planned = await this.requirePublishedMonth(year, month);
+
+    let record = await this.executedRepo.findMonth(year, month);
+    if (!record) {
+      await this.scheduleRepo.ensureMonth(year, month);
+      record = await this.executedRepo.findMonth(year, month);
+    }
+    if (!record) {
+      throw new ScheduleMonthNotFoundError(`${year}-${month}`);
+    }
+
+    const employees = await this.scheduleRepo.listActiveEmployees(year, month);
+    const employeeTypeById = new Map(employees.map((employee) => [employee.id, employee.type]));
+
+    return this.executedRepo.syncMissingShiftBearingAllocationsFromPlanned(
+      record.id,
+      {
+        assignments: planned.assignments ?? [],
+        preAllocations: planned.preAllocations ?? [],
+      },
+      employeeTypeById,
+    );
+  }
+
   private async ensureInitialized(year: number, month: number) {
     const planned = await this.requirePublishedMonth(year, month);
 
@@ -116,7 +147,7 @@ export class ExecutedScheduleUseCase {
       throw new ScheduleMonthNotFoundError(`${year}-${month}`);
     }
 
-    const employees = await this.scheduleRepo.listActiveEmployees();
+    const employees = await this.scheduleRepo.listActiveEmployees(year, month);
     const employeeTypeById = new Map(employees.map((e) => [e.id, e.type]));
 
     const existing = await this.executedRepo.countExecutedRows(record.id);
@@ -157,7 +188,7 @@ export class ExecutedScheduleUseCase {
 
     const [shifts, employees, shiftSwaps] = await Promise.all([
       this.scheduleRepo.listShifts(),
-      this.scheduleRepo.listActiveEmployees(),
+      this.scheduleRepo.listActiveEmployees(year, month),
       shiftSwapUseCase.listVisualForMonth(year, month),
     ]);
     const mapped = this.mapExecutedMonth(record);
@@ -214,6 +245,8 @@ export class ExecutedScheduleEditUseCase {
         payload.employeeId,
         date,
         payload.type,
+        payload.notes,
+        payload.countsAsShift,
       );
     }
 

@@ -120,6 +120,7 @@ model Employee {
   seniorityNumber Int          @default(1) @map("seniority_number")
   birthDate       DateTime?    @map("birth_date") @db.Date
   active          Boolean      @default(true)
+  inactiveAt      DateTime?    @map("inactive_at") @db.Date
   createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt       DateTime     @updatedAt @map("updated_at")
 
@@ -144,6 +145,8 @@ model Employee {
   inInstruction       Boolean              @default(false) @map("in_instruction")
   instructionStartDate DateTime?           @map("instruction_start_date") @db.Date
   instructionEndDate   DateTime?           @map("instruction_end_date") @db.Date
+  manualScheduleOnly   Boolean              @default(false) @map("manual_schedule_only")
+  isCmte               Boolean              @default(false) @map("is_cmte")
   users               User[]
 
   @@unique([type, seniorityNumber])
@@ -314,6 +317,7 @@ model PreAllocation {
   date            DateTime @db.Date
   label           String
   notes           String?
+  countsAsShift   Boolean  @default(false) @map("counts_as_shift")
   startTime       String?  @map("start_time")
   endTime         String?  @map("end_time")
   createdAt       DateTime @default(now()) @map("created_at")
@@ -353,6 +357,7 @@ model ExecutedPreAllocation {
   date            DateTime @db.Date
   label           String
   notes           String?
+  countsAsShift   Boolean  @default(false) @map("counts_as_shift")
   startTime       String?  @map("start_time")
   endTime         String?  @map("end_time")
   createdAt       DateTime @default(now()) @map("created_at")

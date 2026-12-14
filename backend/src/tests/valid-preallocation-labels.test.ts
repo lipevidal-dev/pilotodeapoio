@@ -6,11 +6,12 @@ import {
 import { PreAllocationUseCase } from "../application/use-cases/pre-allocation.use-case.js";
 
 describe("valid-preallocation-labels", () => {
-  it("aceita SIMULADOR, CURSO, CMA e OUTRO", () => {
+  it("aceita SIMULADOR, CURSO, CMA, OUTRO e REUNIÃO DE ASSUNTOS", () => {
     expect(assertValidPreAllocationLabel("SIMULADOR")).toBe("SIMULADOR");
     expect(assertValidPreAllocationLabel("CURSO")).toBe("CURSO");
     expect(assertValidPreAllocationLabel("CMA")).toBe("CMA");
     expect(assertValidPreAllocationLabel("OUTRO")).toBe("OUTRO");
+    expect(assertValidPreAllocationLabel("Reunião de assuntos")).toBe("REUNIÃO DE ASSUNTOS");
   });
 
   const rejected = ["VOO", "FÉRIAS", "FP", "FOLGA PEDIDA", "F", "FS", "FA", "FANI", "ND"];

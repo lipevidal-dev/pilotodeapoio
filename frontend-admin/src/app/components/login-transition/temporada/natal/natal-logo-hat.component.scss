@@ -1,0 +1,41 @@
+:host {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.28));
+}
+
+.natal-logo-hat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  display: block;
+}
+
+.natal-logo-hat__pompom {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: natal-pompom-bob 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes natal-pompom-bob {
+  from {
+    transform: translate(0, 0);
+  }
+  to {
+    transform: translate(1.6px, -2.4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .natal-logo-hat__pompom {
+    animation: none;
+  }
+}

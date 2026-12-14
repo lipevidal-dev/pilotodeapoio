@@ -58,6 +58,7 @@ export class FlightAssignmentRepository {
       employeeId?: string;
       date?: string;
       description?: string | null;
+      source?: AssignmentSource;
     },
   ) {
     return prisma.flightAssignment.update({
@@ -66,6 +67,7 @@ export class FlightAssignmentRepository {
         employeeId: data.employeeId,
         date: data.date ? toDbDate(data.date) : undefined,
         description: data.description,
+        source: data.source,
       },
       include: { employee: true },
     });

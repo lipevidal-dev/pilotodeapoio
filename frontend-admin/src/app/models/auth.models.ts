@@ -5,12 +5,22 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
+  employeeId?: string | null;
 }
 
 export interface LoginResponse {
   token: string;
   user: AuthUser;
 }
+
+export interface MfaChallengeResponse { mfaRequired: true; challengeToken: string }
+export interface MfaSetupChallengeResponse {
+  mfaSetupRequired: true;
+  challengeToken: string;
+  qrCodeDataUrl: string;
+  manualKey: string;
+}
+export type InitialLoginResponse = LoginResponse | MfaChallengeResponse | MfaSetupChallengeResponse;
 
 export interface MeResponse {
   user: AuthUser;

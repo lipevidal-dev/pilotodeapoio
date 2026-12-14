@@ -1,0 +1,120 @@
+<p-toast />
+
+<div class="page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">Portal</p>
+      <h1>Troca de Turno</h1>
+      <p class="subtitle">
+        Aceite ofertas de colaboradores. Ao aceitar, a troca é aplicada na hora (swap simples dos dias).
+      </p>
+    </div>
+    <p-button label="Atualizar" icon="pi pi-refresh" severity="secondary" (onClick)="reload()" [loading]="loading()" />
+  </header>
+
+  <p-card header="Recebidas (aguardando você)" styleClass="mb-card">
+    @if (incoming().length === 0) {
+      <p class="empty">Nenhuma oferta pendente para você.</p>
+    } @else {
+      <p-table [value]="incoming()" [tableStyle]="{ 'min-width': '40rem' }">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Data</th>
+            <th>De</th>
+            <th>Troca</th>
+            <th>Ações</th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td>{{ row.date }}</td>
+            <td>{{ row.requesterName }} (solicitante)</td>
+            <td>{{ swapLabel(row) }}</td>
+            <td class="actions">
+              <p-button
+                label="Aceitar"
+                icon="pi pi-check"
+                size="small"
+                [loading]="actingId() === row.id"
+                (onClick)="accept(row)"
+              />
+              <p-button
+                label="Recusar"
+                icon="pi pi-times"
+                severity="danger"
+                [outlined]="true"
+                size="small"
+                [loading]="actingId() === row.id"
+                (onClick)="reject(row)"
+              />
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    }
+  </p-card>
+
+  <p-card header="Enviadas por você" styleClass="mb-card">
+    @if (outgoing().length === 0) {
+      <p class="empty">Nenhuma oferta ativa enviada.</p>
+    } @else {
+      <p-table [value]="outgoing()" [tableStyle]="{ 'min-width': '40rem' }">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Data</th>
+            <th>Para</th>
+            <th>Troca</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td>{{ row.date }}</td>
+            <td>{{ row.targetName }}</td>
+            <td>{{ swapLabel(row) }}</td>
+            <td><p-tag [value]="statusLabel(row.status)" [severity]="statusSeverity(row.status)" /></td>
+            <td>
+              @if (row.status === 'OFFERED') {
+                <p-button
+                  label="Cancelar"
+                  icon="pi pi-trash"
+                  severity="danger"
+                  [text]="true"
+                  size="small"
+                  [loading]="actingId() === row.id"
+                  (onClick)="cancel(row)"
+                />
+              }
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+    }
+  </p-card>
+
+  <p-card header="Histórico recente">
+    @if (history().length === 0) {
+      <p class="empty">Sem histórico.</p>
+    } @else {
+      <p-table [value]="history()" [tableStyle]="{ 'min-width': '40rem' }">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Data</th>
+            <th>Partes</th>
+            <th>Troca</th>
+            <th>Status</th>
+          </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td>{{ row.date }}</td>
+            <td>{{ row.requesterName }} (solicitante) ↔ {{ row.targetName }}</td>
+            <td>{{ swapLabel(row) }}</td>
+            <td><p-tag [value]="statusLabel(row.status)" [severity]="statusSeverity(row.status)" /></td>
+          </tr>
+        </ng-template>
+      </p-table>
+    }
+  </p-card>
+</div>

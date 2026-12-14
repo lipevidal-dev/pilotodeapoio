@@ -1,0 +1,45 @@
+<p-dialog
+  [header]="dialogTitle()"
+  [visible]="visible()"
+  (visibleChange)="visibleChange.emit($event)"
+  [modal]="true"
+  [style]="{ width: '28rem' }"
+  [draggable]="false"
+  (onHide)="onHide()"
+>
+  @if (context(); as ctx) {
+    <p class="dialog-date">{{ ctx.dateIso }}</p>
+
+    <div class="pending-box">
+      <p class="pending-title">
+        <i class="pi pi-exclamation-circle"></i>
+        Solicitação pendente
+      </p>
+      <p class="pending-type">{{ ctx.typeLabel }}</p>
+      <p class="dialog-hint">
+        Aprove para registrar na escala ou rejeite para remover a solicitação do colaborador.
+      </p>
+    </div>
+  }
+
+  <ng-template pTemplate="footer">
+    <p-button label="Fechar" severity="secondary" [text]="true" (onClick)="onHide()" />
+    <p-button
+      label="Rejeitar"
+      icon="pi pi-times"
+      severity="danger"
+      [outlined]="true"
+      [loading]="submitting()"
+      [disabled]="!context()"
+      (onClick)="rejected.emit()"
+    />
+    <p-button
+      label="Aprovar"
+      icon="pi pi-check"
+      styleClass="btn-gol-primary"
+      [loading]="submitting()"
+      [disabled]="!context()"
+      (onClick)="approved.emit()"
+    />
+  </ng-template>
+</p-dialog>

@@ -71,11 +71,13 @@ describe('buildManualAllocationOptions', () => {
     expect(keys).toContain('FOLGA');
     expect(keys).toContain('FS');
     expect(keys).toContain('FP');
+    expect(keys).toContain('FANI');
     expect(keys).toContain('VOO');
     expect(keys).toContain('CURSO');
     expect(keys).toContain('SIMULADOR');
     expect(keys).toContain('CMA');
     expect(keys).toContain('OUTRO');
+    expect(keys).toContain('REUNIAO_ASSUNTOS');
     expect(keys).toContain('ND');
     expect(keys[keys.length - 1]).toBe('CLEAR');
   });
@@ -86,7 +88,10 @@ describe('buildManualAllocationOptions', () => {
 
     expect(keys).toContain('FOLGA');
     expect(keys).toContain('FS');
+    expect(keys).toContain('FA');
     expect(keys).toContain('FP');
+    expect(keys).toContain('FANI');
+    expect(keys).toContain('REUNIAO_ASSUNTOS');
     expect(keys).toContain('ND');
     expect(keys.includes('VOO' as ManualAllocationType)).toBe(false);
     expect(keys.includes('CURSO' as ManualAllocationType)).toBe(false);

@@ -1,6 +1,8 @@
 # Ambiente local
 .env
 .env.local
+.env.deploy
+.env.prod
 *.env.local
 
 # Dependências e build

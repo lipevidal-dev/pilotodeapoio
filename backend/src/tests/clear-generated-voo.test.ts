@@ -20,4 +20,9 @@ describe("limpar geração — VOO gerado", () => {
   it("VOO manual na escala usa preAllocation (removível ao limpar geração)", () => {
     expect(manualTypeToPreallocLabel("VOO")).toBe("VOO");
   });
+
+  it("FANI manual mapeia para FOLGA ANIVERSÁRIO", () => {
+    expect(manualTypeToPreallocLabel("FANI")).toBe("FOLGA ANIVERSÁRIO");
+    expect(manualTypeToPreallocLabel("FA")).toBe("FOLGA AGRUPADA");
+  });
 });

@@ -1,7 +1,7 @@
 import { normalizeOperationalLabel } from "./operational-labels.js";
 
 /** Únicos labels permitidos em preAllocations (cadastro manual). */
-export const VALID_PREALLOCATION_LABELS = ["SIMULADOR", "CURSO", "CMA", "OUTRO"] as const;
+export const VALID_PREALLOCATION_LABELS = ["SIMULADOR", "CURSO", "CMA", "OUTRO", "REUNIÃO DE ASSUNTOS"] as const;
 
 export type ValidPreAllocationLabel = (typeof VALID_PREALLOCATION_LABELS)[number];
 

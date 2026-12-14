@@ -113,18 +113,20 @@ export function buildContextFromDbParts(params: {
   month: number;
   employees: Employee[];
   shifts: Shift[];
-  assignments: (PrismaAssignment & { employee: Employee })[];
-  preAllocations: (PreAllocation & { employee: Employee })[];
+  assignments: (PrismaAssignment & { employee?: Employee })[];
+  preAllocations: (PreAllocation & { employee?: Employee })[];
 }): { context: ScheduleContext; uuidToDomainId: Map<string, number> } {
   const byUuid = new Map<string, PrismaEmployeeWithRole>();
   for (const e of params.employees) byUuid.set(e.id, e);
   for (const a of params.assignments) {
+    if (!a.employee) continue;
     byUuid.set(
       a.employee.id,
       mergeEmployeeRecord(byUuid.get(a.employee.id), a.employee as PrismaEmployeeWithRole),
     );
   }
   for (const p of params.preAllocations) {
+    if (!p.employee) continue;
     byUuid.set(
       p.employee.id,
       mergeEmployeeRecord(byUuid.get(p.employee.id), p.employee as PrismaEmployeeWithRole),
@@ -151,7 +153,7 @@ export function buildContextFromDbParts(params: {
     }
     return {
       employeeId: empId,
-      employeeName: a.employee.name,
+      employeeName: a.employee?.name ?? byUuid.get(a.employeeId)?.name ?? a.employeeId,
       workDate: formatDate(a.date),
       shiftCode: a.shiftCode,
     };
@@ -164,7 +166,7 @@ export function buildContextFromDbParts(params: {
     }
     return {
       employeeId: empId,
-      employeeName: p.employee.name,
+      employeeName: p.employee?.name ?? byUuid.get(p.employeeId)?.name ?? p.employeeId,
       allocDate: formatDate(p.date),
       allocType: p.label,
     };

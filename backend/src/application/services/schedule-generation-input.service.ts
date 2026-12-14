@@ -1,7 +1,11 @@
 import { MANUAL_PREALLOC_LABELS } from "../../domain/schedule/operational-labels.js";
+import { isPendingPreAllocationNotes } from "../../domain/schedule/pending-request.js";
 import type { GenerationInput } from "../../domain/schedule/generation-types.js";
 import {
   buildGenerationInput,
+  filterStaleCrossMonthPreAllocations,
+  manualAssignmentsToLocked,
+  mergeLockedAllocations,
   preAllocationsToLocked,
 } from "../../infrastructure/mappers/generation-input.mapper.js";
 import { CalendarRepository } from "../../infrastructure/repositories/calendar.repository.js";
@@ -17,7 +21,7 @@ export class ScheduleGenerationInputService {
 
   async loadForMonth(year: number, month: number): Promise<GenerationInput> {
     const existing = await this.scheduleRepo.findMonth(year, month);
-    const employees = await this.scheduleRepo.listActiveEmployees();
+    const employees = await this.scheduleRepo.listActiveEmployees(year, month);
     const shifts = await this.scheduleRepo.listShifts(true);
     const roles = await this.scheduleRepo.listRoles(true);
 
@@ -28,10 +32,19 @@ export class ScheduleGenerationInputService {
     const preferredShiftRows = await this.scheduleRepo.listPreferredShiftsForMonth(year, month);
     const noFlightDates = await this.scheduleRepo.listNoFlightDatesForMonth(year, month);
     const approvedDayOff = await this.calendarRepo.listApprovedDayOffForMonth(year, month);
-    const flightDays = await this.calendarRepo.listFlightDaysForMonth(year, month);
+    const flightDays = await this.calendarRepo.listFlightDaysForMonth(year, month, {
+      excludeRequests: true,
+    });
 
-    const preAllocRows = existing?.preAllocations ?? (await this.preAllocRepo.findAll({ year, month }));
-    const lockedFromDb = preAllocationsToLocked(preAllocRows);
+    const preAllocRowsRaw = existing?.preAllocations ?? (await this.preAllocRepo.findAll({ year, month }));
+    const preAllocRows = filterStaleCrossMonthPreAllocations(
+      preAllocRowsRaw.filter((row) => !isPendingPreAllocationNotes(row.notes)),
+      crossMonthHistory,
+    );
+    const lockedFromDb = mergeLockedAllocations(
+      preAllocationsToLocked(preAllocRows),
+      manualAssignmentsToLocked(existing?.assignments ?? []),
+    );
 
     return buildGenerationInput({
       year,

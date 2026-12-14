@@ -18,6 +18,7 @@ import type { DayOccupancyMap } from '../../../utils/employee-occupancy.util';
 import { sortEmployeesBySeniority } from '../../../utils/employee-sort.util';
 import { OperationalCalendarComponent } from '../../../components/operational-calendar/operational-calendar.component';
 import { CadastroEmployeeFilterComponent } from '../../../components/cadastro-employee-filter/cadastro-employee-filter.component';
+import { PortalPendingRequestsCardComponent } from '../../../components/portal-pending-requests-card/portal-pending-requests-card.component';
 import { filterCadastroRowsByEmployee } from '../../../utils/cadastro-list-filter.util';
 import {
   batchDeleteDetail,
@@ -25,7 +26,12 @@ import {
   batchResultSeverity,
 } from '../../../utils/batch-result.util';
 import { datesToIsoList, formatIsoDate } from '../../../utils/date-format';
-import type { Employee, FlightAssignment, UpdateFlightAssignmentPayload } from '../../../models/api.models';
+import type {
+  Employee,
+  FlightAssignment,
+  PortalRequestType,
+  UpdateFlightAssignmentPayload,
+} from '../../../models/api.models';
 
 @Component({
   selector: 'app-flights',
@@ -42,6 +48,7 @@ import type { Employee, FlightAssignment, UpdateFlightAssignmentPayload } from '
     InputTextModule,
     OperationalCalendarComponent,
     CadastroEmployeeFilterComponent,
+    PortalPendingRequestsCardComponent,
   ],
   templateUrl: './flights.component.html',
   styleUrl: '../cadastros-shared.scss',
@@ -55,6 +62,7 @@ export class FlightsComponent implements OnInit {
   private readonly scheduleRefresh = inject(ScheduleRefreshService);
   private readonly workspace = inject(ScheduleWorkspaceService);
 
+  readonly pendingTypes: PortalRequestType[] = ['VOO'];
   readonly rows = signal<FlightAssignment[]>([]);
   readonly employees = signal<Employee[]>([]);
   readonly filterEmployeeId = signal('');
@@ -101,7 +109,9 @@ export class FlightsComponent implements OnInit {
     this.loading.set(true);
     this.service.list().subscribe({
       next: (data) => {
-        this.rows.set(data);
+        // Voos com source REQUEST são solicitações pendentes do portal —
+        // exibidos no cartão dedicado, não na listagem de cadastros efetivos.
+        this.rows.set(data.filter((row) => row.source !== 'REQUEST'));
         this.selectedRows = [];
         this.loading.set(false);
       },

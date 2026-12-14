@@ -24,8 +24,8 @@
           <strong>{{ ctx.targetName }}</strong>
         </p>
         <p class="dialog-hint">
-          Você pode trocar turnos, ND ou dias em branco. Use a mesma quantidade de dias dos dois lados. O colaborador precisa aceitar;
-          trocas APAO ainda passam por aprovação do admin.
+          Troca o conteúdo dos dias (incluindo dia em branco). Use a mesma quantidade dos dois lados.
+          O colega precisa aceitar; a troca é aplicada na hora. Motivo opcional.
         </p>
       </div>
 
@@ -45,26 +45,16 @@
       <div class="swap-box">
         <p class="swap-title"><i class="pi pi-arrows-h"></i> Realocação APAO</p>
         <p class="swap-line">
-          @if (ctx.pairLength === 2) {
-            Mover o bloco
-            <strong>{{ ctx.sourceDate }}</strong>–(+1)
-            (<strong>{{ cellLabel(ctx.sourceLabel) }}</strong>)
-            para
-            <strong>{{ ctx.targetDate }}</strong>–(+1)
-            (<strong>{{ cellLabel(ctx.targetLabel) }}</strong>).
-          } @else {
-            Trocar
-            <strong>{{ ctx.sourceDate }}</strong>
-            (<strong>{{ cellLabel(ctx.sourceLabel) }}</strong>)
-            com
-            <strong>{{ ctx.targetDate }}</strong>
-            (<strong>{{ cellLabel(ctx.targetLabel) }}</strong>)
-            na sua escala.
-          }
+          Trocar
+          <strong>{{ ctx.sourceLabel || cellLabel(ctx.sourceDate) }}</strong>
+          ({{ ctx.sourceDates?.join(', ') || ctx.sourceDate }})
+          com
+          <strong>{{ ctx.targetLabel || cellLabel(ctx.targetDate) }}</strong>
+          ({{ ctx.targetDates?.join(', ') || ctx.targetDate }})
+          na sua escala.
         </p>
         <p class="dialog-hint">
-          Folga agrupada (FA) troca em bloco de 2 dias. Folga comum (F) é 1 dia.
-          A realocação APAO aguarda aprovação do admin.
+          Troca o conteúdo dos dias na escala realizada, inclusive dia em branco. Aplica imediatamente.
         </p>
       </div>
 
@@ -92,7 +82,7 @@
           <strong>{{ ctx.targetName }}</strong>
         </p>
         <p class="dialog-hint">
-          Se aceitar, trocas PAO são aplicadas na hora; trocas APAO seguem para aprovação do admin.
+          Se aceitar, a troca é aplicada na escala realizada na hora (incluindo dia em branco).
         </p>
       </div>
     }

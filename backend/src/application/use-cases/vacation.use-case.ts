@@ -24,7 +24,7 @@ export class VacationUseCase {
     if (input.startDate > input.endDate) {
       throw new Error("Data início deve ser anterior ou igual à data fim");
     }
-    const row = await this.repo.create(input);
+    const row = await this.repo.create({ ...input, status: "APPROVED" });
     return vacationToApi(row);
   }
   async createBatch(input: {
@@ -61,6 +61,7 @@ export class VacationUseCase {
         startDate: period.startDate,
         endDate: period.endDate,
         notes: input.notes,
+        status: "APPROVED",
       });
       items.push(vacationToApi(row));
     }

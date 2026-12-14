@@ -2,6 +2,7 @@ import type { ScheduleCellData, ScheduleCellKind } from '../models/schedule-grid
 
 const DRAGGABLE_KINDS = new Set<ScheduleCellKind>([
   'shift',
+  'instruction-shift',
   't6',
   't7',
   't8',
@@ -16,8 +17,10 @@ const DRAGGABLE_KINDS = new Set<ScheduleCellKind>([
   'voo',
   'simulador',
   'curso',
+  'curso-online',
   'cma',
   'outro',
+  'reuniao-assuntos',
   'other',
 ]);
 
@@ -26,14 +29,22 @@ export function isSelectableCell(cell: ScheduleCellData): boolean {
   return cell.kind === 'empty';
 }
 
-/** Célula preenchida — inicia drag/drop para mover alocação. */
-export function isDraggableCell(cell: ScheduleCellData): boolean {
-  return DRAGGABLE_KINDS.has(cell.kind);
+/** Célula com alocação removível — Shift+clique para exclusão. */
+export function isDeletableCell(
+  cell: ScheduleCellData,
+  opts?: { fullyEditable?: boolean },
+): boolean {
+  if (opts?.fullyEditable && cell.kind !== 'empty') return true;
+  return isDraggableCell(cell);
 }
 
-/** Célula com alocação removível — Shift+clique para exclusão. */
-export function isDeletableCell(cell: ScheduleCellData): boolean {
-  return isDraggableCell(cell);
+/** Célula preenchida — inicia drag/drop para mover alocação. */
+export function isDraggableCell(
+  cell: ScheduleCellData,
+  opts?: { fullyEditable?: boolean },
+): boolean {
+  if (opts?.fullyEditable && cell.kind !== 'empty') return true;
+  return DRAGGABLE_KINDS.has(cell.kind);
 }
 
 /** Exclusão pode exigir confirmação forçada no backend (FP, ND, T8). */

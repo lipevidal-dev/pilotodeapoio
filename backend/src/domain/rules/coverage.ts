@@ -1,7 +1,9 @@
 import type { ShiftMap } from "../shift/types.js";
 import type { ScheduleContext } from "../schedule/types.js";
 import { PAO_COVERAGE_SHIFTS } from "./constants.js";
-import { baseShiftCode, isInstructionShiftCode } from "../schedule/instruction-shift.js";
+import { baseShiftCode } from "../schedule/instruction-shift.js";
+import { isEmployeeInInstructionOnDate } from "../employee/instruction-period.js";
+import type { Employee } from "../employee/types.js";
 import { iterDays, isInMonth } from "./dates.js";
 import { roleForShift, shiftStartEnd } from "./time.js";
 import { intervalCoveredByPao } from "./pao-interval.js";
@@ -43,19 +45,32 @@ export function buildShiftMapFromContext(ctx: ScheduleContext): ShiftMap {
   return map;
 }
 
+/** Turno PAO que conta para cobertura T6/T7/T8 na data — fora do período de instrução. */
+export function assignmentProvidesPaoCoverage(
+  assignment: { workDate: string; shiftCode: string; employeeId: number },
+  shiftCode: string,
+  employee: Employee | undefined,
+): boolean {
+  if (baseShiftCode(assignment.shiftCode) !== shiftCode) return false;
+  if (employee && isEmployeeInInstructionOnDate(employee, assignment.workDate)) {
+    return false;
+  }
+  return true;
+}
+
 /** Furos PAO: dias sem ≥1 PAO em T6, T7 ou T8. */
 export function listPaoCoverageGaps(ctx: ScheduleContext): PaoCoverageGap[] {
   const gaps: PaoCoverageGap[] = [];
   const roleMap = buildRoleMap(ctx);
+  const employeeById = new Map(ctx.employees.map((e) => [e.id, e]));
 
   for (const day of iterDays(ctx.year, ctx.month)) {
     for (const shiftCode of PAO_COVERAGE_SHIFTS) {
       const hasPao = ctx.assignments.some(
         (a) =>
           a.workDate === day &&
-          !isInstructionShiftCode(a.shiftCode) &&
-          baseShiftCode(a.shiftCode) === shiftCode &&
-          roleMap.get(a.employeeId) === "PAO",
+          roleMap.get(a.employeeId) === "PAO" &&
+          assignmentProvidesPaoCoverage(a, shiftCode, employeeById.get(a.employeeId)),
       );
       if (!hasPao) {
         gaps.push({ date: day, shiftCode });

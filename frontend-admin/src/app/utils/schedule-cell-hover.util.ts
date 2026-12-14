@@ -55,12 +55,16 @@ export function buildCellHoverDetail(
       if (notes) return `Simulador\n${notes}`;
       return 'Simulador';
     }
+    case 'curso-online':
+      return notes ? `Curso Online\n${notes}` : 'Curso Online';
     case 'curso':
       return notes ? `Curso\n${notes}` : 'Curso';
     case 'cma':
       return notes ? `CMA\n${notes}` : 'CMA';
     case 'outro':
       return notes || 'Outro';
+    case 'reuniao-assuntos':
+      return 'Reunião Adm. Alinhamento de assuntos AO.';
     default:
       return notes || display || undefined;
   }

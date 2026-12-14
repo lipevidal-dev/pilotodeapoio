@@ -1,3 +1,11 @@
+.swap-history-row {
+  cursor: pointer;
+}
+
+.swap-history-row:hover {
+  background: #fff7ed;
+}
+
 .toolbar-row {
   display: flex;
   justify-content: space-between;
@@ -97,14 +105,21 @@
   margin: 0;
 }
 
+.actions-header,
+.actions-cell {
+  min-width: 7.5rem;
+  text-align: right;
+}
+
+.actions-cell {
+  display: flex;
+  gap: 0.15rem;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
 :host ::ng-deep .gol-table {
   .col-selection {
-    width: 3rem;
-    text-align: center;
-    vertical-align: middle;
-  }
-
-  .col-actions {
     width: 3rem;
     text-align: center;
     vertical-align: middle;

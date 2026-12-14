@@ -110,6 +110,20 @@ async function main() {
   }
 
   await prisma.user.upsert({
+    where: { email: "pcoordenadoradmin" },
+    create: {
+      name: "Administrador PAO",
+      email: "pcoordenadoradmin",
+      passwordHash: hashPassword("pcoordenadoradmint6t7t8"),
+      role: UserRole.ADMIN,
+    },
+    update: {
+      name: "Administrador PAO",
+      role: UserRole.ADMIN,
+    },
+  });
+
+  await prisma.user.upsert({
     where: { email: "admin@escala.local" },
     create: {
       name: "Administrador",
@@ -127,8 +141,21 @@ async function main() {
       email: "funcionario@escala.local",
       passwordHash: hashPassword("changeme"),
       role: UserRole.OPERATOR,
+      employeeId: (
+        await prisma.employee.findFirst({
+          where: { type: EmployeeType.PAO, active: true },
+          orderBy: { seniorityNumber: "asc" },
+        })
+      )?.id,
     },
-    update: {},
+    update: {
+      employeeId: (
+        await prisma.employee.findFirst({
+          where: { type: EmployeeType.PAO, active: true },
+          orderBy: { seniorityNumber: "asc" },
+        })
+      )?.id,
+    },
   });
 
   const now = new Date();

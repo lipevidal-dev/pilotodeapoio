@@ -1,4 +1,4 @@
-import type { EmployeeType } from "@prisma/client";
+import type { EmployeeType, UserRole } from "@prisma/client";
 
 import {
 
@@ -14,6 +14,8 @@ import { employeeToApi } from "../../infrastructure/mappers/employee-api.mapper.
 
 import { EmployeeRepository } from "../../infrastructure/repositories/employee.repository.js";
 
+import { normalizeInstructionFields } from "../../domain/employee/instruction-period.js";
+import { isoDateKey } from "../../domain/rules/date-keys.js";
 import { RoleRepository } from "../../infrastructure/repositories/role.repository.js";
 
 import {
@@ -28,12 +30,19 @@ import {
   EmployeeDuplicatePreferredShiftError,
   EmployeeFcfConfigInvalidError,
   EmployeeFcfShiftNotFoundError,
+  EmployeePortalLoginInUseError,
+  EmployeePortalPasswordRequiredError,
   EmployeePreferredShiftNotFoundError,
   EmployeeShiftPreferenceConflictError,
 } from "../errors/employee.errors.js";
 import { normalizeFcfSchedule, parseFcfScheduleJson, validateFcfConfig, type FcfScheduleEntry } from "../../domain/employee/fcf-config.js";
 
 import { ShiftRepository } from "../../infrastructure/repositories/shift.repository.js";
+import { userRepository } from "../../infrastructure/repositories/user.repository.js";
+import { hashPassword } from "../../infrastructure/auth/password.js";
+import { birthdayFaniSyncService } from "../services/birthday-fani-sync.service.js";
+
+const PORTAL_USER_ROLE: UserRole = "OPERATOR";
 
 
 
@@ -72,6 +81,20 @@ type RestrictionFields = {
   fcfSchedule?: Parameters<typeof normalizeFcfSchedule>[0];
 
   inInstruction?: boolean;
+
+  instructionStartDate?: string | null;
+
+  instructionEndDate?: string | null;
+
+  manualScheduleOnly?: boolean;
+
+  inactiveAt?: string | null;
+
+  isCmte?: boolean;
+
+  portalLogin?: string | null;
+
+  portalPassword?: string | null;
 
 };
 
@@ -277,6 +300,55 @@ export class EmployeeUseCase {
     return { isFcf, fcfSchedule };
   }
 
+  private async syncPortalUser(input: {
+    employeeId: string;
+    employeeName: string;
+    portalLogin?: string | null;
+    portalPassword?: string | null;
+  }): Promise<void> {
+    if (input.portalLogin === undefined && input.portalPassword === undefined) {
+      return;
+    }
+
+    const login = input.portalLogin?.trim().toLowerCase() ?? "";
+    const password = input.portalPassword?.trim() ?? "";
+    const existing = await userRepository.findByEmployeeId(input.employeeId);
+
+    if (!login) {
+      if (existing) {
+        await userRepository.delete(existing.id);
+      }
+      return;
+    }
+
+    const emailTaken = await userRepository.findByEmail(login);
+    if (emailTaken && emailTaken.id !== existing?.id) {
+      throw new EmployeePortalLoginInUseError();
+    }
+
+    if (!existing && !password) {
+      throw new EmployeePortalPasswordRequiredError();
+    }
+
+    if (existing) {
+      await userRepository.update(existing.id, {
+        name: input.employeeName,
+        email: login,
+        employeeId: input.employeeId,
+        passwordHash: password ? hashPassword(password) : undefined,
+      });
+      return;
+    }
+
+    await userRepository.create({
+      name: input.employeeName,
+      email: login,
+      passwordHash: hashPassword(password),
+      role: PORTAL_USER_ROLE,
+      employeeId: input.employeeId,
+    });
+  }
+
 
 
   async create(
@@ -294,6 +366,7 @@ export class EmployeeUseCase {
       seniorityNumber?: number;
 
       active?: boolean;
+      inactiveAt?: string | null;
 
     } & RestrictionFields,
 
@@ -318,6 +391,7 @@ export class EmployeeUseCase {
       seniorityNumber: data.seniorityNumber,
 
       active: data.active ?? true,
+      inactiveAt: data.inactiveAt ?? null,
 
       noFlightDates: data.noFlightDates,
 
@@ -331,11 +405,31 @@ export class EmployeeUseCase {
 
       fcfSchedule: fcf.fcfSchedule,
 
-      inInstruction: data.inInstruction ?? false,
+      ...normalizeInstructionFields({
+        inInstruction: data.inInstruction,
+        instructionStartDate: data.instructionStartDate,
+        instructionEndDate: data.instructionEndDate,
+      }),
+
+      manualScheduleOnly: data.manualScheduleOnly ?? false,
+
+      isCmte: data.isCmte ?? false,
 
     });
 
-    return employeeToApi(row);
+    await this.syncPortalUser({
+      employeeId: row.id,
+      employeeName: data.name,
+      portalLogin: data.portalLogin,
+      portalPassword: data.portalPassword,
+    });
+
+    if (data.birthDate) {
+      await birthdayFaniSyncService.syncForEmployee(row.id, data.birthDate);
+    }
+
+    const refreshed = await this.repo.findById(row.id);
+    return employeeToApi(refreshed ?? row);
 
   }
 
@@ -358,6 +452,7 @@ export class EmployeeUseCase {
       seniorityNumber?: number | null;
 
       active?: boolean;
+      inactiveAt?: string | null;
 
     } & RestrictionFields,
 
@@ -399,10 +494,15 @@ export class EmployeeUseCase {
     if (data.name !== undefined) patch.name = data.name;
 
     if (data.active !== undefined) patch.active = data.active;
+    if (data.inactiveAt !== undefined) patch.inactiveAt = data.inactiveAt;
 
     if (data.birthDate !== undefined) patch.birthDate = data.birthDate;
 
     if (data.seniorityNumber !== undefined) patch.seniorityNumber = data.seniorityNumber;
+
+    if (data.manualScheduleOnly !== undefined) patch.manualScheduleOnly = data.manualScheduleOnly;
+
+    if (data.isCmte !== undefined) patch.isCmte = data.isCmte;
 
     if (data.noFlightDates !== undefined) patch.noFlightDates = data.noFlightDates;
 
@@ -417,7 +517,38 @@ export class EmployeeUseCase {
       patch.fcfSchedule = fcf.fcfSchedule;
     }
 
-    if (data.inInstruction !== undefined) patch.inInstruction = data.inInstruction;
+    if (
+      data.inInstruction !== undefined ||
+      data.instructionStartDate !== undefined ||
+      data.instructionEndDate !== undefined
+    ) {
+      const currentInstruction = currentDetail
+        ? {
+            inInstruction: currentDetail.inInstruction,
+            instructionStartDate: currentDetail.instructionStartDate
+              ? isoDateKey(currentDetail.instructionStartDate)
+              : null,
+            instructionEndDate: currentDetail.instructionEndDate
+              ? isoDateKey(currentDetail.instructionEndDate)
+              : null,
+          }
+        : { inInstruction: false, instructionStartDate: null, instructionEndDate: null };
+
+      Object.assign(
+        patch,
+        normalizeInstructionFields({
+          inInstruction: data.inInstruction ?? currentInstruction.inInstruction,
+          instructionStartDate:
+            data.instructionStartDate !== undefined
+              ? data.instructionStartDate
+              : currentInstruction.instructionStartDate,
+          instructionEndDate:
+            data.instructionEndDate !== undefined
+              ? data.instructionEndDate
+              : currentInstruction.instructionEndDate,
+        }),
+      );
+    }
 
     if (resolved) {
 
@@ -431,7 +562,21 @@ export class EmployeeUseCase {
 
     const row = await this.repo.update(id, patch);
 
-    return employeeToApi(row);
+    if (data.portalLogin !== undefined || data.portalPassword !== undefined) {
+      await this.syncPortalUser({
+        employeeId: id,
+        employeeName: data.name ?? current.name,
+        portalLogin: data.portalLogin,
+        portalPassword: data.portalPassword,
+      });
+    }
+
+    if (data.birthDate !== undefined) {
+      await birthdayFaniSyncService.syncForEmployee(id, data.birthDate);
+    }
+
+    const refreshed = await this.repo.findById(id);
+    return employeeToApi(refreshed ?? row);
 
   }
 

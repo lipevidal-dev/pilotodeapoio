@@ -1,21 +1,20 @@
-$gol-orange: #ff6600;
-$gol-orange-soft: rgba(255, 102, 0, 0.14);
+$brand-accent: #ff6600;
+$brand-accent-soft: rgba(255, 102, 0, 0.14);
 $bg-base: #f5f5f5;
 $bg-soft: #eaeaea;
 $text-dark: #333333;
 $text-muted: #8a8a8a;
 
 $fade-bg: 0.5s;
-$gol-in: 0.8s;
+$brand-in: 0.8s;
 $separator-in: 0.45s;
 $escala-in: 0.6s;
 $glow-in: 0.45s;
 
-$gol-start: $fade-bg;
-$separator-start: $gol-start + $gol-in;
+$brand-start: $fade-bg;
+$separator-start: $brand-start + $brand-in;
 $escala-start: $separator-start + $separator-in;
 $glow-start: $escala-start + $escala-in;
-
 .transition-overlay {
   position: fixed;
   inset: 0;
@@ -94,20 +93,29 @@ $glow-start: $escala-start + $escala-in;
   justify-content: center;
 }
 
-.transition-block--gol {
+.transition-block--brand {
   opacity: 0;
   transform: scale(0.94);
-  animation: gol-reveal $gol-in cubic-bezier(0.22, 1, 0.36, 1) $gol-start forwards;
+  animation: brand-reveal $brand-in cubic-bezier(0.22, 1, 0.36, 1) $brand-start forwards;
   will-change: opacity, transform;
+  overflow: visible;
 }
 
-.transition-gol-logo,
+.transition-brand-logo-wrap {
+  position: relative;
+  display: inline-block;
+  overflow: visible;
+  width: min(52vw, 168px);
+  height: min(52vw, 168px);
+}
+
 .transition-brand-logo {
-  width: min(58vw, 220px);
-  height: auto;
+  width: min(52vw, 168px);
+  height: min(52vw, 168px);
+  object-fit: contain;
   display: block;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.18));
 }
-
 .transition-block--separator {
   opacity: 0;
   animation: block-fade-in $separator-in ease-out $separator-start forwards;
@@ -123,14 +131,12 @@ $glow-start: $escala-start + $escala-in;
 
 .transition-separator__line {
   height: 1px;
-  background: linear-gradient(90deg, transparent, $gol-orange 20%, $gol-orange 80%, transparent);
-}
+  background: linear-gradient(90deg, transparent, $brand-accent 20%, $brand-accent 80%, transparent);}
 
 .transition-separator__plane {
   width: 1.15rem;
   height: 1.15rem;
-  color: $gol-orange;
-  transform: rotate(-90deg);
+  color: $brand-accent;  transform: rotate(-90deg);
   filter: drop-shadow(0 1px 2px rgba(255, 102, 0, 0.25));
 }
 
@@ -169,8 +175,7 @@ $glow-start: $escala-start + $escala-in;
 }
 
 .transition-escala-title__pao {
-  color: $gol-orange;
-}
+  color: $brand-accent;}
 
 .transition-escala-subtitle {
   margin: 0.35rem 0 0;
@@ -221,6 +226,14 @@ $glow-start: $escala-start + $escala-in;
   }
 }
 
+.transition-overlay--natal .transition-bg__glow--left {
+  background: radial-gradient(circle, rgba(255, 191, 0, 0.18) 0%, rgba(255, 102, 0, 0) 70%);
+}
+
+.transition-overlay--natal .transition-bg__glow--right {
+  background: radial-gradient(circle, rgba(226, 61, 61, 0.12) 0%, rgba(255, 102, 0, 0) 72%);
+}
+
 .transition-glow-ring {
   position: absolute;
   width: min(72vw, 520px);
@@ -241,8 +254,7 @@ $glow-start: $escala-start + $escala-in;
   }
 }
 
-@keyframes gol-reveal {
-  from {
+@keyframes brand-reveal {  from {
     opacity: 0;
     transform: scale(0.94);
   }
@@ -299,8 +311,7 @@ $glow-start: $escala-start + $escala-in;
     transform: scale(1);
   }
   50% {
-    background: $gol-orange;
-    transform: scale(1.15);
+    background: $brand-accent;    transform: scale(1.15);
   }
 }
 
@@ -329,8 +340,7 @@ $glow-start: $escala-start + $escala-in;
     width: min(84vw, 320px);
   }
 
-  .transition-gol-logo,
-.transition-brand-logo {
-    width: min(68vw, 200px);
-  }
-}
+  .transition-brand-logo {
+    width: min(64vw, 152px);
+    height: min(64vw, 152px);
+  }}

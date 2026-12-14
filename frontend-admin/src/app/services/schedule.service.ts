@@ -84,6 +84,8 @@ export class ScheduleService {
       endDate: string;
       type: ManualAllocationType;
       mode: 'set' | 'clear';
+      notes?: string;
+      countsAsShift?: boolean;
       force?: boolean;
     },
   ): Observable<ManualEditResponse> {
@@ -116,6 +118,8 @@ export class ScheduleService {
       endDate: string;
       type: ManualAllocationType;
       mode: 'set' | 'clear';
+      notes?: string;
+      countsAsShift?: boolean;
       force?: boolean;
     },
   ): Observable<ManualEditResponse> {

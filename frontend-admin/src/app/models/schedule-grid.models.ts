@@ -25,8 +25,10 @@ export type ScheduleCellKind =
   | 'voo'
   | 'simulador'
   | 'curso'
+  | 'curso-online'
   | 'cma'
   | 'outro'
+  | 'reuniao-assuntos'
   | 'empty'
   | 'other';
 
@@ -35,6 +37,44 @@ export interface ScheduleCellData {
   kind: ScheduleCellKind;
   /** Tipo original quando kind é folga-weekend (cor de folga social no sáb+dom). */
   folgaBaseKind?: ScheduleCellKind;
+  /** Solicitação aguardando aprovação do admin. */
+  requestPending?: boolean;
+  /** Variação azul para diferenciar férias aprovadas de colaboradores distintos. */
+  vacationColorIndex?: number;
+  /** Curso marcado para também compor o total de turnos. */
+  countsAsShift?: boolean;
+  /** ID da solicitação pendente (RequestedDayOff, PreAllocation ou Flight). */
+  requestId?: string;
+  /** Troca de turno ativa (oferta ou aguardando admin). */
+  shiftSwap?: {
+    id: string;
+    status: 'OFFERED' | 'AWAITING_ADMIN';
+    role: 'requester' | 'target';
+    counterpartName: string;
+    counterpartShiftCode: string;
+    /** Código do turno nesta célula (lado do colaborador da linha). */
+    ownShiftCode?: string;
+    requesterName?: string;
+    targetName?: string;
+    requesterShiftCode?: string;
+    targetShiftCode?: string;
+    /** Dia do solicitante (ISO). */
+    sourceDate?: string;
+    /** Dia do colega / destino (ISO). */
+    targetDate?: string | null;
+    /** Índice de cor do par (0 = vermelho, 1 = azul, …). */
+    colorIndex?: number;
+  };
+  /** Destaque local: dia selecionado como origem/destino da troca (ainda sem oferta). */
+  swapSelected?: boolean;
+  /** own = vermelho; peer = vermelho escuro. */
+  swapSelectedSide?: 'own' | 'peer';
+  /** Destaque de um registro específico (admin → escala). */
+  swapHighlighted?: boolean;
+  /** Turno já trocado e aprovado (canto vermelho discreto). */
+  swapApplied?: boolean;
+  /** Id da troca que gerou a lingueta (mês/registro). */
+  swapAppliedId?: string;
   /** @deprecated use hoverDetail */
   title?: string;
   /** Texto do popup após ~1s com mouse sobre a célula (somente hover, não clique). */
@@ -68,6 +108,8 @@ export interface EmployeeSummaryStats {
   voos: number;
   simuladores: number;
   cursos: number;
+  /** Cursos já incluídos em turnos, para não duplicar dias trabalhados. */
+  cursosComoTurno: number;
   cma: number;
   outros: number;
 }
@@ -76,6 +118,7 @@ export interface EmployeeRowData {
   employeeId: string;
   name: string;
   type: EmployeeType;
+  isCmte?: boolean;
   cells: ScheduleCellData[];
   summary: EmployeeSummaryStats;
 }

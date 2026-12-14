@@ -13,6 +13,40 @@
   --status-success: #16a34a;
   --status-generated: #475569;
 
+  --cell-voo-bg: #f15a22;
+  --cell-voo-fg: #ffffff;
+  --cell-voo-border: #d94e1a;
+
+  --cell-shift-bg: #dbeafe;
+  --cell-shift-fg: #1d4ed8;
+  --cell-shift-border: #93c5fd;
+
+  --cell-instruction-bg: #fef08a;
+  --cell-instruction-fg: #854d0e;
+  --cell-instruction-border: #eab308;
+
+  --cell-ferias-bg: #dbeafe;
+  --cell-ferias-fg: #1d4ed8;
+  --cell-ferias-border: #93c5fd;
+
+  --cell-folga-bg: #fecaca;
+  --cell-folga-fg: #991b1b;
+  --cell-folga-border: #fca5a5;
+
+  /* Abas escala planejada / realizada */
+  --escala-tab-track: linear-gradient(145deg, #fff4ed 0%, #ffedd5 48%, #fde8d4 100%);
+  --escala-tab-track-border: rgba(241, 90, 34, 0.28);
+  --escala-tab-inactive-fg: #c2510f;
+  --escala-tab-inactive-hover-bg: rgba(255, 255, 255, 0.72);
+  --escala-tab-active-bg: linear-gradient(180deg, #f97316 0%, #f15a22 52%, #d94e1a 100%);
+  --escala-tab-active-shadow:
+    0 2px 10px rgba(241, 90, 34, 0.38),
+    0 1px 2px rgba(217, 78, 26, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --escala-tab-head-bg: linear-gradient(135deg, #ffffff 0%, #fffaf7 42%, #fff4ed 100%);
+  --escala-tab-head-border: rgba(241, 90, 34, 0.14);
+  --escala-tab-head-shadow: 0 2px 10px rgba(241, 90, 34, 0.07), 0 1px 2px rgba(45, 45, 45, 0.04);
+
   --app-sidebar-width: 268px;
   --content-max-width: 1400px;
   --card-radius: 10px;
@@ -234,13 +268,13 @@ body {
 }
 
 .badge-label-fp {
-  background: #ffedd5;
-  color: #c2410c;
+  background: #fecaca;
+  color: #991b1b;
 }
 
 .badge-label-ferias {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--cell-ferias-bg, #bae6fd);
+  color: var(--cell-ferias-fg, #0284c7);
 }
 
 .badge-label-voo {
@@ -423,9 +457,108 @@ body {
   border-color: var(--gol-orange-dark) !important;
 }
 
-// Responsivo
-@media (max-width: 900px) {
+// Responsivo — desktop estreito mantém sidebar; mobile usa layout próprio nos shells
+@media (max-width: 900px) and (min-width: 768px) {
   :root {
-    --app-sidebar-width: 100%;
+    --app-sidebar-width: 220px;
+  }
+}
+
+// Abas — escala planejada / realizada (admin + portal)
+.escala-page {
+  width: 100%;
+}
+
+.escala-view-tabs {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.28rem;
+  border-radius: 999px;
+  background: var(--escala-tab-track);
+  border: 1px solid var(--escala-tab-track-border);
+  box-shadow:
+    inset 0 1px 2px rgba(241, 90, 34, 0.08),
+    0 1px 2px rgba(255, 255, 255, 0.65);
+}
+
+.escala-view-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  border: none;
+  background: transparent;
+  color: var(--escala-tab-inactive-fg);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  padding: 0.46rem 0.92rem;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.16s ease,
+    box-shadow 0.16s ease,
+    color 0.16s ease,
+    transform 0.12s ease;
+
+  .pi {
+    font-size: 0.78rem;
+    opacity: 0.88;
+  }
+
+  &:hover:not(.escala-view-tab--active) {
+    background: var(--escala-tab-inactive-hover-bg);
+    color: var(--gol-orange-dark);
+    box-shadow: 0 1px 3px rgba(241, 90, 34, 0.12);
+  }
+
+  &:active:not(.escala-view-tab--active) {
+    transform: scale(0.98);
+  }
+
+  &--active {
+    background: var(--escala-tab-active-bg);
+    color: #fff;
+    box-shadow: var(--escala-tab-active-shadow);
+
+    .pi {
+      opacity: 1;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgba(241, 90, 34, 0.55);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+  }
+}
+
+.escala-view-tabs--toolbar {
+  padding: 0.2rem;
+
+  .escala-view-tab {
+    padding: 0.38rem 0.78rem;
+    font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .escala-view-tabs:not(.escala-view-tabs--toolbar) {
+    width: 100%;
+  }
+
+  .escala-view-tab {
+    min-width: 0;
+    padding-inline: 0.62rem;
   }
 }

@@ -16,11 +16,9 @@
 
   }
 
-  .escala-page-head--portal {
-    align-items: flex-start;
-    margin-bottom: 0.65rem;
-    padding-bottom: 0;
-    border-bottom: none;
+  .escala-view-tabs--toolbar {
+    width: 100%;
+    justify-content: flex-end;
   }
 
 }
@@ -199,8 +197,11 @@
 
 
 
-.portal-schedule-bar__save {
+.portal-schedule-bar .escala-view-tabs--toolbar {
   margin-left: auto;
+}
+
+.portal-schedule-bar__save {
   flex-shrink: 0;
 }
 
@@ -650,4 +651,33 @@
   background: rgba(241, 90, 34, 0.08);
   font-size: 0.78rem;
   line-height: 1.35;
+}
+
+.portal-action-choice {
+  position: fixed;
+  z-index: 1000;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .75rem 1rem;
+  background: var(--gol-white, #fff);
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.18);
+}
+
+@media (max-width: 700px) {
+  .portal-action-choice { flex-wrap: wrap; justify-content: center; width: calc(100% - 2rem); }
+}
+.portal-swap-bar {
+  z-index: 1001;
+  flex-wrap: wrap;
+
+  span {
+    white-space: normal;
+    flex: 1 1 12rem;
+  }
 }

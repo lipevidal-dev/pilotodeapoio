@@ -46,7 +46,7 @@ export class GenerateFlightsUseCase {
     }
 
     const { year, month } = record;
-    const employees = await this.scheduleRepo.listActiveEmployees();
+    const employees = await this.scheduleRepo.listActiveEmployees(year, month);
     const shifts = await this.scheduleRepo.listShifts(true);
     const roles = await this.scheduleRepo.listRoles(true);
 

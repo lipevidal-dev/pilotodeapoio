@@ -24,7 +24,7 @@ $crosshair-focus-bg: #fce1d7;
 }
 
 .grid-legend-row {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 0.65rem;
   margin-bottom: 0.65rem;
@@ -61,10 +61,42 @@ $crosshair-focus-bg: #fce1d7;
 }
 
 .schedule-grid-export-area {
+  position: relative;
+  overflow: visible;
   background: var(--gol-white);
 }
 
+.cmte-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  margin-right: 0.18rem;
+  padding: 0.08rem 0.18rem;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--gol-orange-dark, #c2410c);
+  font: inherit;
+  width: 0.78rem;
+  height: 0.78rem;
+  justify-content: center;
+  font-size: 0.56rem;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cmte-group-toggle:hover,
+.cmte-group-toggle:focus-visible {
+  background: rgba(241, 90, 34, 0.12);
+  outline: 2px solid rgba(241, 90, 34, 0.25);
+  outline-offset: 1px;
+}
+
 .schedule-grid-export-area--capturing {
+  .prev-days-toggle {
+    display: none !important;
+  }
+
   .sticky-col,
   .sticky-summary-block {
     position: static !important;
@@ -83,6 +115,19 @@ $crosshair-focus-bg: #fce1d7;
   .col-crosshair-focus {
     background: inherit !important;
   }
+}
+
+:host {
+  --col-employee-w: #{$col-employee-w};
+  --col-day-w: #{$col-day-w};
+  --col-summary-w: #{$summary-block-w};
+  display: block;
+  position: relative;
+}
+
+:host:has(.schedule-grid-wrap.compact-layout) {
+  --col-employee-w: 6.25rem;
+  --col-day-w: 1.85rem;
 }
 
 .schedule-grid-wrap {
@@ -180,6 +225,24 @@ $crosshair-focus-bg: #fce1d7;
 
   tbody td {
     background: var(--gol-white);
+  }
+
+  tbody td.col-day {
+    position: relative;
+  }
+
+  .remote-cursor {
+    position: absolute;
+    z-index: 8;
+    top: -0.15rem;
+    left: -0.12rem;
+    pointer-events: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    background: var(--remote-cursor-color, #facc15);
+    -webkit-mask: url('/assets/cursors/gol-pointer.png') center / contain no-repeat;
+    mask: url('/assets/cursors/gol-pointer.png') center / contain no-repeat;
+    filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.9));
   }
 
   .col-summary-head {
@@ -306,6 +369,32 @@ $crosshair-focus-bg: #fce1d7;
     text-align: left;
     padding-left: 0.65rem !important;
     font-weight: 600;
+  }
+
+  .cmte-insignia {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    gap: 1px;
+    width: 0.62rem;
+    height: 0.78rem;
+    margin-right: 0.32rem;
+    padding: 1px;
+    vertical-align: middle;
+    line-height: 0;
+    flex: 0 0 auto;
+    background: #111;
+    border: 1px solid #303030;
+    border-radius: 1px;
+    box-sizing: border-box;
+  }
+
+  .cmte-insignia-bar {
+    display: block;
+    width: 100%;
+    height: 2px;
+    min-height: 2px;
+    background: #fbbf24;
   }
 
   .col-day {
@@ -558,4 +647,38 @@ $gol-pointer-cursor: url('/assets/cursors/gol-pointer.png') 3 2, pointer;
 .cell-requestable:hover {
   outline: 2px solid var(--gol-orange);
   outline-offset: -2px;
+}
+:host .emp-pref { color: #dc2626; font-weight: 700; }
+:host .previous-month-cell { background: #f1f5f9; opacity: .7; cursor: default; }
+:host .previous-month-cell:has(+ :not(.previous-month-cell)) { border-right: 2px solid #f15a22; }
+
+.prev-days-toggle {
+  position: absolute;
+  top: -0.95rem;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid #f15a22;
+  border-radius: 999px;
+  background: #fff;
+  color: #c2410c;
+  cursor: pointer;
+  transform: translateX(-50%);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+}
+
+.prev-days-toggle i {
+  font-size: 0.62rem;
+  line-height: 1;
+}
+
+.prev-days-toggle:hover,
+.prev-days-toggle:focus-visible {
+  background: #fff7ed;
+  outline: 2px solid rgba(241, 90, 34, 0.35);
+  outline-offset: 1px;
 }

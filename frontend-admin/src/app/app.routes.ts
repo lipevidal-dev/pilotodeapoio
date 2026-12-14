@@ -107,8 +107,8 @@ export const routes: Routes = [
             (m) => m.LabeledPreAllocationComponent,
           ),
         data: {
-          title: 'Curso',
-          subtitle: 'Dias de curso bloqueiam alocação — label fixo CURSO',
+          title: 'Curso Online',
+          subtitle: 'Dias de curso online bloqueiam alocação — label fixo CURSO',
           label: 'CURSO',
           icon: 'pi pi-book',
           resource: 'courses',

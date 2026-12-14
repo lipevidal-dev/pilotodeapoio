@@ -53,6 +53,7 @@ export class ManualScheduleEditRepository {
     date: string,
     label: string,
     notes?: string | null,
+    countsAsShift = false,
   ) {
     await prisma.scheduleAssignment.deleteMany({
       where: { scheduleMonthId, employeeId, date: toDbDate(date) },
@@ -74,8 +75,9 @@ export class ManualScheduleEditRepository {
         date: toDbDate(date),
         label,
         notes: notes ?? null,
+        countsAsShift,
       },
-      update: { label, notes: notes ?? null },
+      update: { label, notes: notes ?? null, countsAsShift },
       include: { employee: true },
     });
   }
@@ -146,6 +148,8 @@ export class ManualScheduleEditRepository {
     employeeId: string,
     date: string,
     type: ManualAllocationType,
+    notes?: string,
+    countsAsShift?: boolean,
   ) {
     if (type === "CLEAR") {
       await this.clearDay(scheduleMonthId, employeeId, date);
@@ -162,7 +166,8 @@ export class ManualScheduleEditRepository {
         employeeId,
         date,
         preLabel,
-        "escala-manual",
+        notes ?? "escala-manual",
+        type === "CURSO" && countsAsShift === true,
       );
     }
     return this.upsertShiftAssignment(scheduleMonthId, employeeId, date, type);

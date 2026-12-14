@@ -21,7 +21,7 @@ export class FlightAssignmentUseCase {
     employeeId: string;
     date: string;
     description?: string;
-    source?: "MANUAL" | "GENERATOR" | "IMPORT" | "REPAIR";
+    source?: "MANUAL" | "GENERATOR" | "IMPORT" | "REPAIR" | "REQUEST";
   }) {
     try {
       return await repo.create(input);
@@ -38,7 +38,7 @@ export class FlightAssignmentUseCase {
     employeeId: string;
     dates: string[];
     description?: string;
-    source?: "MANUAL" | "GENERATOR" | "IMPORT" | "REPAIR";
+    source?: "MANUAL" | "GENERATOR" | "IMPORT" | "REPAIR" | "REQUEST";
   }): Promise<FlightAssignmentBatchResult> {
     if (input.dates.length === 0) {
       throw new Error("Informe ao menos uma data");
@@ -82,6 +82,7 @@ export class FlightAssignmentUseCase {
       employeeId?: string;
       date?: string;
       description?: string | null;
+      source?: "MANUAL" | "GENERATOR" | "IMPORT" | "REPAIR" | "REQUEST";
     },
   ) {
     const row = await repo.findById(id);
@@ -103,6 +104,7 @@ export class FlightAssignmentUseCase {
         employeeId: input.employeeId,
         date: input.date,
         description: input.description,
+        source: input.source,
       });
     } catch (err) {
       const code = (err as { code?: string }).code;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAssignShiftWithRateio } from "../domain/schedule/assignment-eligibility.js";
+import { canAssignShiftWithRateio } from "../domain/schedule/_legacy/assignment-eligibility.js";
 
 describe("canAssignShiftWithRateio", () => {
   const base = {

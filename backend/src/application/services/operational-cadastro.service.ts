@@ -41,8 +41,15 @@ export class OperationalCadastroService {
     year: number,
     month: number,
     employeeId?: string,
+    preAllocations?: Array<{
+      id: string;
+      employeeId: string;
+      date: Date;
+      label: string;
+      notes?: string | null;
+    }>,
   ): Promise<OperationalCadastroCanonical[]> {
-    const rows = await this.loadRaw(year, month);
+    const rows = await this.loadRaw(year, month, preAllocations);
     const enriched = rows.map((row) => this.enrich(row));
     if (!employeeId) return enriched;
     return enriched.filter((r) => r.employeeId === employeeId);
@@ -50,7 +57,7 @@ export class OperationalCadastroService {
 
   async buildDebugReport(year: number, month: number): Promise<OperationalCadastroDebugReport> {
     const record = await this.scheduleRepo.findMonth(year, month);
-    const employees = await this.scheduleRepo.listActiveEmployees();
+    const employees = await this.scheduleRepo.listActiveEmployees(year, month);
     const nameById = new Map(employees.map((e) => [e.id, e.name]));
 
     const validItems = (await this.getOperationalCadastrosForMonth(year, month)).map((item) => ({
@@ -109,21 +116,38 @@ export class OperationalCadastroService {
     };
   }
 
-  private async loadRaw(year: number, month: number): Promise<OperationalCadastroDisplay[]> {
-    const record = await this.scheduleRepo.findMonth(year, month);
-    const preAllocations = record?.preAllocations ?? [];
+  private async loadRaw(
+    year: number,
+    month: number,
+    preAllocations?: Array<{
+      id: string;
+      employeeId: string;
+      date: Date;
+      label: string;
+      notes?: string | null;
+    }>,
+  ): Promise<OperationalCadastroDisplay[]> {
+    const resolvedPreAllocations =
+      preAllocations ??
+      (await this.scheduleRepo.findMonth(year, month))?.preAllocations ??
+      [];
 
-    const [vacationDays, approvedDayOffs, flightDays] = await Promise.all([
-      this.calendarRepo.listVacationDaysForMonth(year, month),
-      this.calendarRepo.listApprovedDayOffForMonth(year, month),
-      this.calendarRepo.listFlightDaysForMonth(year, month),
-    ]);
+    const [vacationDays, pendingVacations, approvedDayOffs, pendingDayOffs, flightDays] =
+      await Promise.all([
+        this.calendarRepo.listVacationDaysForMonth(year, month),
+        this.calendarRepo.listPendingVacationDaysForMonth(year, month),
+        this.calendarRepo.listApprovedDayOffForMonth(year, month),
+        this.calendarRepo.listPendingDayOffForMonth(year, month),
+        this.calendarRepo.listFlightDaysForMonth(year, month),
+      ]);
 
     return buildOperationalCadastroDisplay({
       vacationDays,
+      pendingVacations,
       approvedDayOffs,
+      pendingDayOffs,
       flightDays,
-      preAllocations,
+      preAllocations: resolvedPreAllocations,
     });
   }
 
@@ -133,7 +157,10 @@ export class OperationalCadastroService {
       ...row,
       sourceId,
       priority: operationalLabelPriority(row.label),
-      metadata: row.notes ? { notes: row.notes } : undefined,
+      metadata: {
+        ...(row.metadata ?? {}),
+        ...(row.notes ? { notes: row.notes } : {}),
+      },
     };
   }
 

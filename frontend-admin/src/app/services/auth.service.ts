@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, tap, catchError, of, map } from 'rxjs';
 import { environment } from '../../environments/environment';
-import type { AuthUser, LoginResponse, MeResponse } from '../models/auth.models';
+import type { AuthUser, InitialLoginResponse, LoginResponse, MeResponse } from '../models/auth.models';
 import { homeRouteForRole } from '../models/auth.models';
 
 const STORAGE_TOKEN = 'escala_auth_token';
@@ -26,10 +26,27 @@ export class AuthService {
     return this.tokenSignal();
   }
 
-  login(email: string, password: string): Observable<LoginResponse> {
+  login(login: string, password: string): Observable<InitialLoginResponse> {
     return this.http
-      .post<LoginResponse>(`${this.base}/auth/login`, { email, password })
+      .post<InitialLoginResponse>(`${this.base}/auth/login`, { login, password })
+      .pipe(tap((res) => { if ('token' in res) this.persistSession(res.token, res.user); }));
+  }
+
+  completeMfaLogin(challengeToken: string, code: string): Observable<LoginResponse> {
+    return this.http.post<LoginResponse>(`${this.base}/auth/login/mfa`, { challengeToken, code })
       .pipe(tap((res) => this.persistSession(res.token, res.user)));
+  }
+
+  mfaStatus() { return this.http.get<{ enabled: boolean }>(`${this.base}/auth/mfa/status`); }
+  setupMfa() { return this.http.post<{ qrCodeDataUrl: string; manualKey: string }>(`${this.base}/auth/mfa/setup`, {}); }
+  enableMfa(code: string) { return this.http.post<{ ok: true }>(`${this.base}/auth/mfa/enable`, { code }); }
+  disableMfa(code: string) { return this.http.post<{ ok: true }>(`${this.base}/auth/mfa/disable`, { code }); }
+
+  changePassword(currentPassword: string, newPassword: string): Observable<{ ok: true }> {
+    return this.http.post<{ ok: true }>(`${this.base}/auth/change-password`, {
+      currentPassword,
+      newPassword,
+    });
   }
 
   restoreSession(): Observable<AuthUser | null> {

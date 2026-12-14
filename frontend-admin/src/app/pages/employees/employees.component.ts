@@ -43,13 +43,20 @@ import { OperationalCalendarComponent } from '../../components/operational-calen
 import { buildMonthGrid } from '../../components/operational-calendar/operational-calendar.utils';
 
 import { dateToIso, formatIsoDate } from '../../utils/date-format';
+import { validateInstructionPeriodInput } from '../../utils/instruction-period.util';
 
 import { mergeDates } from '../../utils/date-range-utils';
 
 import { formatSeniorityLabel, sortEmployeesBySeniority } from '../../utils/employee-sort.util';
 
 import type { CreateEmployeePayload, Employee, JobRole, Shift } from '../../models/api.models';
-import { asRateioShiftCode, isRateioShiftCode, RATEIO_SHIFT_ORDER, type RateioShiftCode } from '../../utils/shift-code.util';
+import { shiftMatchesEmployeeType } from '../../utils/build-manual-allocation-options.util';
+import {
+  isRateioShiftCode,
+  preferenceShiftCodesForCargo,
+  RATEIO_SHIFT_ORDER,
+  type RateioShiftCode,
+} from '../../utils/shift-code.util';
 
 
 
@@ -150,6 +157,7 @@ export class EmployeesComponent implements OnInit {
   formSeniorityNumber: number | null = null;
 
   formActive = true;
+  formInactiveAt: Date | null = null;
 
   formNoFlightDates: Date[] = [];
 
@@ -160,7 +168,19 @@ export class EmployeesComponent implements OnInit {
 
   formIsFcf = false;
 
-  formInInstruction = false;
+  formInstructionStartDate: Date | null = null;
+
+  formInstructionEndDate: Date | null = null;
+
+  formManualScheduleOnly = false;
+
+  formIsCmte = false;
+
+  formPortalLogin = '';
+
+  formPortalPassword = '';
+
+  private pendingDeactivationEmployeeId: string | null = null;
 
   readonly weekdayOptions = [
     { label: 'Domingo', value: 0 },
@@ -176,7 +196,8 @@ export class EmployeesComponent implements OnInit {
 
   calendarViewMonth = new Date().getMonth() + 1;
 
-  filter = signal<EmployeeFilter>('all');
+  // A operação diária trabalha, por padrão, apenas com quem está na equipe ativa.
+  filter = signal<EmployeeFilter>('active');
 
 
 
@@ -249,13 +270,22 @@ export class EmployeesComponent implements OnInit {
 
 
 
-  readonly primaryShiftOptions = computed(() => [
+  readonly shiftsForSelectedCargo = computed(() =>
+    this.shifts()
+      .filter((s) => s.active && shiftMatchesEmployeeType(s, this.selectedRoleCode()))
+      .sort((a, b) => a.displayOrder - b.displayOrder || a.code.localeCompare(b.code)),
+  );
 
-    { label: 'Nenhuma', value: null as string | null },
-
-    ...this.rateioShiftOptions().map((s) => ({ label: s.code, value: s.value })),
-
-  ]);
+  readonly primaryShiftOptions = computed(() => {
+    const allowedCodes = new Set(preferenceShiftCodesForCargo(this.selectedRoleCode()));
+    const opts = this.shiftsForSelectedCargo()
+      .filter((s) => allowedCodes.has(s.code.toUpperCase()))
+      .map((s) => ({
+        label: `${s.code.toUpperCase()} — ${s.name}`,
+        value: s.id,
+      }));
+    return [{ label: 'Nenhum', value: null as string | null }, ...opts];
+  });
 
 
 
@@ -411,6 +441,8 @@ export class EmployeesComponent implements OnInit {
 
   openNew(): void {
 
+    this.pendingDeactivationEmployeeId = null;
+
     this.dialogMode = 'create';
 
     this.editingId = '';
@@ -424,6 +456,7 @@ export class EmployeesComponent implements OnInit {
     this.formSeniorityNumber = null;
 
     this.formActive = true;
+    this.formInactiveAt = null;
 
     this.formNoFlightDates = [];
 
@@ -433,7 +466,14 @@ export class EmployeesComponent implements OnInit {
 
     this.formIsFcf = false;
 
-    this.formInInstruction = false;
+    this.formInstructionStartDate = null;
+    this.formInstructionEndDate = null;
+    this.formManualScheduleOnly = false;
+    this.formIsCmte = false;
+
+    this.formPortalLogin = '';
+
+    this.formPortalPassword = '';
 
     this.dialogVisible.set(true);
 
@@ -456,6 +496,7 @@ export class EmployeesComponent implements OnInit {
     this.formSeniorityNumber = emp.seniorityNumber ?? null;
 
     this.formActive = emp.active;
+    this.formInactiveAt = emp.inactiveAt ? new Date(`${emp.inactiveAt}T12:00:00`) : null;
 
     this.formNoFlightDates = [];
 
@@ -465,7 +506,14 @@ export class EmployeesComponent implements OnInit {
 
     this.formIsFcf = false;
 
-    this.formInInstruction = false;
+    this.formInstructionStartDate = null;
+    this.formInstructionEndDate = null;
+    this.formManualScheduleOnly = false;
+    this.formIsCmte = false;
+
+    this.formPortalLogin = '';
+
+    this.formPortalPassword = '';
 
     this.dialogVisible.set(true);
 
@@ -488,8 +536,27 @@ export class EmployeesComponent implements OnInit {
         );
 
         this.formIsFcf = detail.isFcf ?? false;
+        this.formActive = detail.active;
+        this.formInactiveAt = detail.inactiveAt ? new Date(`${detail.inactiveAt}T12:00:00`) : null;
+        if (this.pendingDeactivationEmployeeId === detail.id) {
+          this.formActive = false;
+          this.formInactiveAt = null;
+          this.pendingDeactivationEmployeeId = null;
+        }
 
-        this.formInInstruction = detail.inInstruction ?? false;
+        this.formInstructionStartDate = detail.instructionStartDate
+          ? new Date(`${detail.instructionStartDate}T12:00:00`)
+          : null;
+        this.formInstructionEndDate = detail.instructionEndDate
+          ? new Date(`${detail.instructionEndDate}T12:00:00`)
+          : null;
+
+        this.formManualScheduleOnly = detail.manualScheduleOnly ?? false;
+        this.formIsCmte = detail.isCmte ?? false;
+
+        this.formPortalLogin = detail.portalLogin ?? '';
+
+        this.formPortalPassword = '';
 
         this.loadingDetail.set(false);
 
@@ -608,47 +675,100 @@ export class EmployeesComponent implements OnInit {
 
 
   resolvePrimaryPreferredShiftId(
-
     preferredShiftIds: string[],
-
     preferredShifts: Array<{ id: string; code: string }>,
-
   ): string | null {
-
-    const rateioIds = new Set(this.rateioShiftOptions().map((s) => s.value));
+    const allowedIds = new Set(
+      this.primaryShiftOptions()
+        .map((o) => o.value)
+        .filter((v): v is string => v != null),
+    );
 
     for (const id of preferredShiftIds) {
-
-      if (rateioIds.has(id)) return id;
-
+      if (allowedIds.has(id)) return id;
     }
 
     for (const pref of preferredShifts) {
-      const code = asRateioShiftCode(pref.code);
-      if (!code) continue;
-      const match = this.rateioShiftOptions().find((s) => s.code === code);
-      if (match) return match.value;
+      const code = pref.code.toUpperCase();
+      const match = this.shiftsForSelectedCargo().find((s) => s.code.toUpperCase() === code);
+      if (match && allowedIds.has(match.id)) return match.id;
     }
 
     return null;
   }
 
-  selectedRoleCode(): string {
-
-    return this.roles().find((r) => r.id === this.formRoleId)?.code ?? 'PAO';
-
+  onRoleChange(): void {
+    const allowed = new Set(
+      this.primaryShiftOptions()
+        .map((o) => o.value)
+        .filter((v): v is string => v != null),
+    );
+    if (this.formPrimaryPreferredShiftId && !allowed.has(this.formPrimaryPreferredShiftId)) {
+      this.formPrimaryPreferredShiftId = null;
+    }
+    this.formRestrictedShiftIds = this.formRestrictedShiftIds.filter((id) => allowed.has(id));
   }
 
+  showShiftPreferenceSection(): boolean {
+    const cargo = this.selectedRoleCode();
+    return cargo === 'PAO' || cargo === 'APAO';
+  }
 
+  shiftPreferenceHint(): string {
+    return this.selectedRoleCode() === 'APAO'
+      ? 'Turnos T1–T4 disponíveis para APAO. O portal colaborador pode definir preferência por mês; este cadastro é o fallback permanente para o motor.'
+      : 'Turno principal de rateio (T6, T7 ou T8). Usado pelo motor quando não houver preferência mensal no portal.';
+  }
+
+  selectedRoleCode(): string {
+    return this.roles().find((r) => r.id === this.formRoleId)?.code ?? 'PAO';
+  }
 
   seniorityHint(): string {
-
     return this.selectedRoleCode() === 'APAO'
-
       ? 'Opcional. Ex.: 2 será exibido como 2A'
-
       : 'Opcional. Se vazio, recebe o próximo número do grupo PAO';
+  }
 
+  portalPasswordHint(): string {
+    if (this.dialogMode === 'create') {
+      return 'Obrigatória se informar login. Mínimo 6 caracteres.';
+    }
+    return 'Deixe em branco para manter a senha atual. Mínimo 6 caracteres se alterar.';
+  }
+
+  private portalAccessPayload(): { portalLogin?: string | null; portalPassword?: string | null } {
+    const login = this.formPortalLogin.trim().toLowerCase();
+    const password = this.formPortalPassword.trim();
+
+    if (this.dialogMode === 'edit') {
+      return {
+        portalLogin: login || null,
+        portalPassword: password || null,
+      };
+    }
+
+    if (!login) return {};
+
+    return {
+      portalLogin: login,
+      portalPassword: password || null,
+    };
+  }
+
+  private validatePortalAccess(): string | null {
+    const login = this.formPortalLogin.trim();
+    const password = this.formPortalPassword.trim();
+    if (login.length > 0 && login.length < 3) {
+      return 'Login deve ter ao menos 3 caracteres.';
+    }
+    if (this.dialogMode === 'create' && login && !password) {
+      return 'Informe a senha para criar o acesso ao portal colaborador.';
+    }
+    if (password && password.length < 6) {
+      return 'Senha deve ter ao menos 6 caracteres.';
+    }
+    return null;
   }
 
 
@@ -689,15 +809,38 @@ export class EmployeesComponent implements OnInit {
 
     }
 
+    const portalError = this.validatePortalAccess();
+    if (portalError) {
+      this.messages.add({ severity: 'warn', summary: 'Validação', detail: portalError });
+      return;
+    }
+
+    const instructionError = validateInstructionPeriodInput(
+      this.formInstructionStartDate,
+      this.formInstructionEndDate,
+    );
+    if (instructionError) {
+      this.messages.add({ severity: 'warn', summary: 'Validação', detail: instructionError });
+      return;
+    }
+
     const isFcf = this.formIsFcf;
 
-    const inInstruction = this.formInInstruction;
+    const instructionStartDate = this.formInstructionStartDate
+      ? dateToIso(this.formInstructionStartDate)
+      : null;
+    const instructionEndDate = this.formInstructionEndDate
+      ? dateToIso(this.formInstructionEndDate)
+      : null;
 
     this.saving.set(true);
 
     const birthDate = this.formBirthDate ? dateToIso(this.formBirthDate) : null;
+    const inactiveAt = !this.formActive && this.formInactiveAt ? dateToIso(this.formInactiveAt) : null;
 
     const noFlightDates = [...new Set(this.formNoFlightDates.map((d) => dateToIso(d)))].sort();
+
+    const preferredShiftIds = this.formPrimaryPreferredShiftId ? [this.formPrimaryPreferredShiftId] : [];
 
     if (this.dialogMode === 'create') {
 
@@ -712,12 +855,25 @@ export class EmployeesComponent implements OnInit {
         seniorityNumber: this.formSeniorityNumber ?? undefined,
 
         active: this.formActive,
+        inactiveAt,
 
         noFlightDates,
 
+        restrictedShiftIds: this.formRestrictedShiftIds,
+
+        preferredShiftIds,
+
         isFcf,
 
-        inInstruction,
+        instructionStartDate,
+
+        instructionEndDate,
+
+        manualScheduleOnly: this.formManualScheduleOnly,
+
+        isCmte: this.formIsCmte,
+
+        ...this.portalAccessPayload(),
 
       };
 
@@ -748,12 +904,25 @@ export class EmployeesComponent implements OnInit {
         seniorityNumber: this.formSeniorityNumber,
 
         active: this.formActive,
+        inactiveAt,
 
         noFlightDates,
 
+        restrictedShiftIds: this.formRestrictedShiftIds,
+
+        preferredShiftIds,
+
         isFcf,
 
-        inInstruction,
+        instructionStartDate,
+
+        instructionEndDate,
+
+        manualScheduleOnly: this.formManualScheduleOnly,
+
+        isCmte: this.formIsCmte,
+
+        ...this.portalAccessPayload(),
 
       })
 
@@ -795,6 +964,14 @@ export class EmployeesComponent implements OnInit {
 
   toggleActive(emp: Employee): void {
 
+    // Ao inativar, abra o cadastro para que o usuário informe a data
+    // em que o funcionário deve deixar de aparecer na escala.
+    if (emp.active) {
+      this.pendingDeactivationEmployeeId = emp.id;
+      this.openEdit(emp);
+      return;
+    }
+
     const next = !emp.active;
 
     this.employeeService.update(emp.id, { active: next }).subscribe({
@@ -823,6 +1000,13 @@ export class EmployeesComponent implements OnInit {
 
     });
 
+  }
+
+  onDialogVisibleChange(visible: boolean): void {
+    this.dialogVisible.set(visible);
+    if (!visible) {
+      this.pendingDeactivationEmployeeId = null;
+    }
   }
 
 

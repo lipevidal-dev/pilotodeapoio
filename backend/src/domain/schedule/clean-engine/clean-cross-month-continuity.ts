@@ -174,3 +174,89 @@ export function finalizeCrossMonthContinuations(ws: CleanWorkspace): void {
     }
   }
 }
+
+export type MonthEndAssignmentRow = {
+  employeeUuid: string;
+  date: string;
+  shiftCode: string;
+};
+
+export type MonthEndBlockRow = {
+  employeeUuid: string;
+  date: string;
+  label: string;
+};
+
+/**
+ * Calcula continuidade do mês seguinte a partir do estado persistido (assignments +
+ * bloqueios produtivos). Usado ao publicar / sincronizar — espelha
+ * ensureCrossMonthT8Continuations + appendCrossMonthSixByOneFolgas.
+ */
+export function buildCrossMonthContinuationsFromMonthEnd(params: {
+  year: number;
+  month: number;
+  employees: Array<{ uuid: string; role?: string | null }>;
+  assignments: MonthEndAssignmentRow[];
+  blocks?: MonthEndBlockRow[];
+}): GeneratedAllocation[] {
+  const lastDayNum = new Date(params.year, params.month, 0).getDate();
+  const last = `${params.year}-${String(params.month).padStart(2, "0")}-${String(lastDayNum).padStart(2, "0")}`;
+  const prev = addDays(last, -1);
+  const firstNext = addDays(last, 1);
+  const secondNext = addDays(last, 2);
+
+  const shiftByEmpDate = new Map<string, string>();
+  for (const a of params.assignments) {
+    shiftByEmpDate.set(`${a.employeeUuid}|${a.date}`, a.shiftCode.toUpperCase());
+  }
+  const blockByEmpDate = new Map<string, string>();
+  for (const b of params.blocks ?? []) {
+    blockByEmpDate.set(`${b.employeeUuid}|${b.date}`, b.label);
+  }
+
+  const getShift = (uuid: string, date: string) => shiftByEmpDate.get(`${uuid}|${date}`);
+  const hasFix = (uuid: string, date: string, rows: GeneratedAllocation[]) =>
+    rows.some((r) => r.employeeUuid === uuid && r.date === date);
+
+  const rows: GeneratedAllocation[] = [];
+
+  for (const emp of params.employees) {
+    const role = emp.role?.toUpperCase();
+    if (role !== "PAO" && role !== "APAO") continue;
+
+    if (getShift(emp.uuid, last) === "T8") {
+      if (getShift(emp.uuid, prev) === "T8") {
+        rows.push({ employeeUuid: emp.uuid, date: firstNext, label: CROSS_MONTH_ND_LABEL });
+      } else {
+        rows.push({ employeeUuid: emp.uuid, date: firstNext, label: "T8" });
+        rows.push({ employeeUuid: emp.uuid, date: secondNext, label: CROSS_MONTH_ND_LABEL });
+      }
+    }
+  }
+
+  const isWorkDay = (uuid: string, date: string): boolean => {
+    if (shiftByEmpDate.has(`${uuid}|${date}`)) return true;
+    const label = blockByEmpDate.get(`${uuid}|${date}`);
+    return isProductiveWorkAllocationLabel(label);
+  };
+
+  const consecutiveBefore = (uuid: string, day: string): number => {
+    let count = 0;
+    let d = addDays(day, -1);
+    while (isWorkDay(uuid, d)) {
+      count++;
+      d = addDays(d, -1);
+    }
+    return count;
+  };
+
+  for (const emp of params.employees) {
+    const role = emp.role?.toUpperCase();
+    if (role !== "PAO" && role !== "APAO") continue;
+    if (consecutiveBefore(emp.uuid, firstNext) < 6) continue;
+    if (hasFix(emp.uuid, firstNext, rows)) continue;
+    rows.push({ employeeUuid: emp.uuid, date: firstNext, label: "FOLGA" });
+  }
+
+  return rows;
+}

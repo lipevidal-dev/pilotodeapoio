@@ -85,19 +85,19 @@ function baseValidationCtx() {
 }
 
 describe("manual-edit-validator", () => {
-  it("1. bloqueia VOO para funcionário com não alocar voos mês inteiro", () => {
+  it("1. permite VOO manual mesmo com restrição de voo no mês", () => {
     const v = baseValidationCtx();
     const conflicts = validateManualSet(v, { employeeId: EMP_B, date: "2026-07-15" }, "VOO");
-    expect(conflicts.some((c) => c.code === "NO_FLIGHT_MONTH")).toBe(true);
+    expect(conflicts).toEqual([]);
   });
 
-  it("2. bloqueia turno restrito", () => {
+  it("2. permite turno manual mesmo com restrição cadastrada", () => {
     const v = baseValidationCtx();
     const conflicts = validateManualSet(v, { employeeId: EMP_B, date: "2026-07-10" }, "T8");
-    expect(conflicts.some((c) => c.code === "SHIFT_RESTRICTED")).toBe(true);
+    expect(conflicts).toEqual([]);
   });
 
-  it("6. bloqueia mover T6 para dia já ocupado", () => {
+  it("6. permite mover T6 para dia já ocupado (manual sem restrição)", () => {
     const v = baseValidationCtx();
     v.occupancy.set(`${EMP_B}|2026-07-05`, {
       shiftCode: "T7",
@@ -110,11 +110,23 @@ describe("manual-edit-validator", () => {
       { employeeId: EMP_A, date: "2026-07-02" },
       { employeeId: EMP_B, date: "2026-07-05" },
     );
-    expect(conflicts.some((c) => c.code === "TARGET_OCCUPIED" || c.code === "CANNOT_WORK")).toBe(
-      true,
+    expect(conflicts).toEqual([]);
+  });
+
+  it("6b. permite mover turno em instrução (TI6) como T6", () => {
+    const v = baseValidationCtx();
+    v.occupancy.set(`${EMP_B}|2026-07-08`, {
+      shiftCode: "TI6",
+      hasFlight: false,
+      hasVacation: false,
+      hasRequestedOff: false,
+    });
+    const conflicts = validateManualMove(
+      v,
+      { employeeId: EMP_B, date: "2026-07-08" },
+      { employeeId: EMP_B, date: "2026-07-09" },
     );
-    const occupied = conflicts.find((c) => c.code === "TARGET_OCCUPIED");
-    expect(occupied?.message).toContain("T7");
+    expect(conflicts).toEqual([]);
   });
 
   it("3. não bloqueia mover turno quando outro PAO já cobre o dia (responsabilidade do motor)", () => {
@@ -394,7 +406,7 @@ describe("manual-edit-validator", () => {
     expect(conflicts.some((c) => c.code === "PROTECTED_T8_BLOCK")).toBe(false);
   });
 
-  it("7. bloqueia T8 se quebrar bloco T8/T8/ND", () => {
+  it("7. permite CLEAR em ND de bloco T8/T8/ND", () => {
     const v = baseValidationCtx();
     v.occupancy.set(`${EMP_A}|2026-07-10`, {
       shiftCode: "T8",
@@ -419,12 +431,10 @@ describe("manual-edit-validator", () => {
       { employeeId: EMP_A, date: "2026-07-12" },
       "CLEAR",
     );
-    expect(conflicts.some((c) => c.code === "PROTECTED_ND" || c.code === "PROTECTED_T8_BLOCK")).toBe(
-      true,
-    );
+    expect(conflicts).toEqual([]);
   });
 
-  it("8. bloqueia CLEAR de folga pedida sem force; permite com force", () => {
+  it("8. permite CLEAR de folga pedida sem force", () => {
     const v = baseValidationCtx();
     v.occupancy.set(`${EMP_A}|2026-07-15`, {
       hasFlight: false,
@@ -432,9 +442,7 @@ describe("manual-edit-validator", () => {
       hasRequestedOff: true,
     });
     const ref = { employeeId: EMP_A, date: "2026-07-15" };
-    const blocked = validateManualSet(v, ref, "CLEAR");
-    expect(blocked.some((c) => c.code === "PROTECTED_FP")).toBe(true);
-    expect(validateManualSet(v, ref, "CLEAR", true)).toEqual([]);
+    expect(validateManualSet(v, ref, "CLEAR")).toEqual([]);
   });
 });
 
@@ -451,6 +459,8 @@ describe("ManualScheduleEditUseCase", () => {
   };
 
   function buildUseCase(overrides?: {
+    assignments?: { employeeId: string; date: Date; shiftCode: string }[];
+    upsertShiftAssignment?: ReturnType<typeof vi.fn>;
     applyAllocationType?: ReturnType<typeof vi.fn>;
     clearDay?: ReturnType<typeof vi.fn>;
   }) {
@@ -461,12 +471,12 @@ describe("ManualScheduleEditUseCase", () => {
       {
         findMonthById: async () => ({
           ...monthRecord,
-          assignments: [],
+          assignments: overrides?.assignments ?? [],
           preAllocations: [],
         }),
         applyAllocationType,
         clearDay,
-        upsertShiftAssignment: vi.fn(),
+        upsertShiftAssignment: overrides?.upsertShiftAssignment ?? vi.fn(),
         upsertPreAllocation: vi.fn(),
         upsertFlight: vi.fn(),
         formatAssignmentDate: (d: Date) => d.toISOString().slice(0, 10),
@@ -524,11 +534,21 @@ describe("ManualScheduleEditUseCase", () => {
           preAllocations: [],
           ruleViolations: [],
         }),
+        syncCrossMonthContinuationsFromMonth: async () => undefined,
       } as never,
       {
         listVacationDaysForMonth: async () => [],
         listApprovedDayOffForMonth: async () => [],
         listFlightDaysForMonth: async () => [],
+      } as never,
+      {
+        getFullConfig: async () => ({
+          enabled: {},
+          params: {},
+          scopeEmployeeIds: null,
+          employeePrefs: {},
+          allowedShiftCodes: null,
+        }),
       } as never,
       {
         getOperationalCadastrosForMonth: async () => [],
@@ -557,6 +577,21 @@ describe("ManualScheduleEditUseCase", () => {
     expect(apply).toHaveBeenCalledTimes(3);
   });
 
+  it("3f. aplica FA (folga agrupada APAO) em período", async () => {
+    const apply = vi.fn(async () => ({}));
+    const uc = buildUseCase({ applyAllocationType: apply });
+    const result = await uc.editRange(MONTH_ID, {
+      employeeId: EMP_A,
+      startDate: "2026-07-20",
+      endDate: "2026-07-21",
+      type: "FA",
+      mode: "set",
+    });
+    expect(result.applied).toBe(2);
+    expect(apply).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-20", "FA");
+    expect(apply).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-21", "FA");
+  });
+
   it("4. limpa período", async () => {
     const clear = vi.fn(async () => undefined);
     const uc = buildUseCase({ clearDay: clear });
@@ -571,55 +606,51 @@ describe("ManualScheduleEditUseCase", () => {
     expect(clear).toHaveBeenCalledTimes(2);
   });
 
-  it("2. bloqueia VOO no use-case", async () => {
-    const uc = buildUseCase();
-    await expect(
-      uc.editCell(MONTH_ID, {
-        employeeId: EMP_B,
-        date: "2026-07-10",
-        type: "VOO",
-        mode: "set",
-      }),
-    ).rejects.toBeInstanceOf(ManualEditBlockedError);
+  it("2. permite VOO manual no use-case mesmo com restrição de voo", async () => {
+    const apply = vi.fn(async () => ({}));
+    const uc = buildUseCase({ applyAllocationType: apply });
+    const result = await uc.editCell(MONTH_ID, {
+      employeeId: EMP_B,
+      date: "2026-07-10",
+      type: "VOO",
+      mode: "set",
+    });
+    expect(result.applied).toBe(1);
+    expect(apply).toHaveBeenCalledWith(MONTH_ID, EMP_B, "2026-07-10", "VOO");
   });
 
-  it("1. manual-move retorna conflito com mensagem específica", async () => {
-    const uc = buildUseCase();
-    try {
-      await uc.moveCell(MONTH_ID, {
-        source: { employeeId: EMP_A, date: "2026-07-02" },
-        target: { employeeId: EMP_B, date: "2026-07-05" },
-        mode: "move",
-      });
-      expect.fail("deveria bloquear");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ManualEditBlockedError);
-      const blocked = err as ManualEditBlockedError;
-      expect(blocked.message.length).toBeGreaterThan(10);
-      expect(blocked.conflicts[0]?.message).toContain("Conflito");
-    }
+  it("1. manual-move permite realocar turno sem conflito de regras", async () => {
+    const apply = vi.fn(async () => ({}));
+    const clear = vi.fn(async () => undefined);
+    const uc = buildUseCase({ upsertShiftAssignment: apply, clearDay: clear,
+      assignments: [{ employeeId: EMP_A, date: new Date("2026-07-02T00:00:00Z"), shiftCode: "T6" }],
+    });
+    const result = await uc.moveCell(MONTH_ID, {
+      source: { employeeId: EMP_A, date: "2026-07-02" },
+      target: { employeeId: EMP_B, date: "2026-07-05" },
+      mode: "move",
+    });
+    expect(result.applied).toBeGreaterThan(0);
+    expect(apply).toHaveBeenCalledWith(MONTH_ID, EMP_B, "2026-07-05", "T6");
+    expect(clear).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-02");
   });
 
-  it("2. manual-range retorna conflito com mensagem específica", async () => {
-    const uc = buildUseCase();
-    try {
-      await uc.editRange(MONTH_ID, {
-        employeeId: EMP_B,
-        startDate: "2026-07-10",
-        endDate: "2026-07-10",
-        type: "VOO",
-        mode: "set",
-      });
-      expect.fail("deveria bloquear");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ManualEditBlockedError);
-      expect((err as ManualEditBlockedError).conflicts[0]?.code).toBe("NO_FLIGHT_MONTH");
-    }
+  it("2b. manual-range permite VOO sem restrição de voo", async () => {
+    const apply = vi.fn(async () => ({}));
+    const uc = buildUseCase({ applyAllocationType: apply });
+    const result = await uc.editRange(MONTH_ID, {
+      employeeId: EMP_B,
+      startDate: "2026-07-10",
+      endDate: "2026-07-10",
+      type: "VOO",
+      mode: "set",
+    });
+    expect(result.applied).toBe(1);
   });
 
   it("10a. T8 isolado aplica somente um dia", async () => {
     const apply = vi.fn(async () => ({}));
-    const uc = buildUseCase({ applyAllocationType: apply });
+    const uc = buildUseCase({ upsertShiftAssignment: apply });
     const result = await uc.editCell(MONTH_ID, {
       employeeId: EMP_A,
       date: "2026-07-20",
@@ -633,7 +664,7 @@ describe("ManualScheduleEditUseCase", () => {
 
   it("10a2. T9 paralelo aplica assignment de turno", async () => {
     const apply = vi.fn(async () => ({}));
-    const uc = buildUseCase({ applyAllocationType: apply });
+    const uc = buildUseCase({ upsertShiftAssignment: apply });
     const result = await uc.editCell(MONTH_ID, {
       employeeId: EMP_A,
       date: "2026-07-18",
@@ -647,8 +678,9 @@ describe("ManualScheduleEditUseCase", () => {
 
   it("10b. T8_BLOCK aplica bloco T8/T8/ND", async () => {
     const apply = vi.fn(async () => ({}));
+    const shift = vi.fn(async () => ({}));
     const clear = vi.fn(async () => undefined);
-    const uc = buildUseCase({ applyAllocationType: apply, clearDay: clear });
+    const uc = buildUseCase({ applyAllocationType: apply, upsertShiftAssignment: shift, clearDay: clear });
     const result = await uc.editCell(MONTH_ID, {
       employeeId: EMP_A,
       date: "2026-07-20",
@@ -656,8 +688,10 @@ describe("ManualScheduleEditUseCase", () => {
       mode: "set",
     });
     expect(result.applied).toBe(3);
-    expect(apply).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-20", "T8");
-    expect(apply).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-21", "T8");
+    expect(shift).toHaveBeenCalledTimes(2);
+    expect(shift).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-20", "T8");
+    expect(shift).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-21", "T8");
+    expect(apply).toHaveBeenCalledTimes(1);
     expect(apply).toHaveBeenCalledWith(MONTH_ID, EMP_A, "2026-07-22", "ND");
   });
 

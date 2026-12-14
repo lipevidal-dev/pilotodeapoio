@@ -1,6 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { forkJoin } from 'rxjs';
 import { TableModule } from 'primeng/table';
 import { CardModule } from 'primeng/card';
 import { ButtonModule } from 'primeng/button';
@@ -10,6 +11,7 @@ import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { RequestedDayOffService } from '../../../services/requested-day-off.service';
+import { PortalService } from '../../../services/portal.service';
 import { ScheduleRefreshService } from '../../../services/schedule-refresh.service';
 import { EmployeeOccupancyService } from '../../../services/employee-occupancy.service';
 import { EmployeeService } from '../../../services/employee.service';
@@ -24,7 +26,11 @@ import {
   batchResultSeverity,
 } from '../../../utils/batch-result.util';
 import { datesToIsoList, formatIsoDate } from '../../../utils/date-format';
-import type { Employee, RequestedDayOff, RequestedDayOffStatus, UpdateRequestedDayOffPayload } from '../../../models/api.models';
+import { portalPendingRequestLabel } from '../../../utils/portal-request.util';
+import type { Employee, FolgasPedidasCadastroRow, PendingPortalRequest, PortalRequestType, RegisteredApaoPortalFolga, RequestedDayOff, RequestedDayOffStatus, UpdateRequestedDayOffPayload } from '../../../models/api.models';
+
+/** Tipos de solicitação exibidos nesta página; os demais (VOO, FERIAS, OUTRO…) têm página própria. */
+const FOLGA_REQUEST_TYPES = new Set<PortalRequestType>(['FP', 'FOLGA', 'FS', 'FA', 'FANI', 'ND']);
 
 @Component({
   selector: 'app-requested-day-offs',
@@ -47,6 +53,7 @@ import type { Employee, RequestedDayOff, RequestedDayOffStatus, UpdateRequestedD
 })
 export class RequestedDayOffsComponent implements OnInit {
   private readonly service = inject(RequestedDayOffService);
+  private readonly portalService = inject(PortalService);
   private readonly employeeService = inject(EmployeeService);
   private readonly messages = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
@@ -54,23 +61,51 @@ export class RequestedDayOffsComponent implements OnInit {
   private readonly occupancyService = inject(EmployeeOccupancyService);
 
   readonly rows = signal<RequestedDayOff[]>([]);
+  readonly apaoPortalRows = signal<RegisteredApaoPortalFolga[]>([]);
+  readonly portalPendingRows = signal<PendingPortalRequest[]>([]);
   readonly employees = signal<Employee[]>([]);
   readonly filterEmployeeId = signal('');
+  readonly cadastroRows = computed((): FolgasPedidasCadastroRow[] => {
+    const fpRows: FolgasPedidasCadastroRow[] = this.rows().map((row) => ({
+      ...row,
+      cadastroKind: 'FP',
+      cadastroType: 'FP',
+    }));
+    const apaoRows: FolgasPedidasCadastroRow[] = this.apaoPortalRows().map((row) => ({
+      ...row,
+      cadastroKind: 'APAO_PORTAL',
+      cadastroType: row.type,
+      status: 'APPROVED',
+    }));
+    return [...fpRows, ...apaoRows].sort((a, b) => {
+      const dateCmp = a.date.localeCompare(b.date);
+      if (dateCmp !== 0) return dateCmp;
+      return (a.employee?.name ?? a.employeeId).localeCompare(b.employee?.name ?? b.employeeId);
+    });
+  });
   readonly filteredRows = computed(() =>
     filterCadastroRowsByEmployee(
-      this.rows(),
+      this.cadastroRows(),
+      this.filterEmployeeId(),
+      (row) => row.employeeId,
+    ),
+  );
+  readonly filteredPortalPendingRows = computed(() =>
+    filterCadastroRowsByEmployee(
+      this.portalPendingRows(),
       this.filterEmployeeId(),
       (row) => row.employeeId,
     ),
   );
   readonly loading = signal(false);
+  readonly portalActionId = signal<string | null>(null);
   readonly dialogVisible = signal(false);
   readonly editingId = signal<string | null>(null);
   readonly isEditing = computed(() => !!this.editingId());
   readonly saving = signal(false);
   readonly deletingBatch = signal(false);
 
-  selectedRows: RequestedDayOff[] = [];
+  selectedRows: FolgasPedidasCadastroRow[] = [];
 
   formEmployeeId = '';
   formDates: Date[] = [];
@@ -83,6 +118,7 @@ export class RequestedDayOffsComponent implements OnInit {
   readonly calendarMonth = signal(new Date().getMonth() + 1);
 
   readonly formatDate = formatIsoDate;
+  readonly portalRequestLabel = portalPendingRequestLabel;
   readonly statusOptions = [
     { label: 'Aprovada', value: 'APPROVED' as const },
     { label: 'Pendente', value: 'PENDING' as const },
@@ -101,17 +137,97 @@ export class RequestedDayOffsComponent implements OnInit {
 
   load(): void {
     this.loading.set(true);
-    this.service.list().subscribe({
-      next: (data) => {
-        this.rows.set(data);
+    forkJoin({
+      fps: this.service.list(),
+      portalPending: this.portalService.listPendingRequests(),
+      apaoPortalFolgas: this.portalService.listRegisteredApaoPortalFolgas(),
+    }).subscribe({
+      next: ({ fps, portalPending, apaoPortalFolgas }) => {
+        this.rows.set(fps);
+        this.apaoPortalRows.set(apaoPortalFolgas);
+        this.portalPendingRows.set(portalPending.filter((row) => FOLGA_REQUEST_TYPES.has(row.type)));
         this.selectedRows = [];
         this.loading.set(false);
       },
       error: () => {
         this.loading.set(false);
-        this.messages.add({ severity: 'error', summary: 'Erro', detail: 'Falha ao carregar FPs.' });
+        this.messages.add({ severity: 'error', summary: 'Erro', detail: 'Falha ao carregar folgas e solicitações.' });
       },
     });
+  }
+
+  approvePortalRequest(row: PendingPortalRequest): void {
+    this.portalActionId.set(row.id);
+    this.portalService
+      .approveRequest({
+        employeeId: row.employeeId,
+        year: row.year,
+        month: row.month,
+        date: row.date,
+        type: row.type,
+      })
+      .subscribe({
+        next: () => {
+          this.portalActionId.set(null);
+          this.messages.add({ severity: 'success', summary: 'Aprovado', detail: 'Solicitação aprovada.' });
+          this.load();
+          this.scheduleRefresh.notify();
+        },
+        error: (err) => {
+          this.portalActionId.set(null);
+          this.messages.add({
+            severity: 'error',
+            summary: 'Erro',
+            detail: err.error?.error ?? 'Falha ao aprovar solicitação.',
+          });
+        },
+      });
+  }
+
+  rejectPortalRequest(row: PendingPortalRequest): void {
+    this.confirm.confirm({
+      message: `Rejeitar ${portalPendingRequestLabel(row.type)} de ${row.employee?.name ?? row.employeeId} em ${
+        row.endDate && row.endDate !== row.date
+          ? `${formatIsoDate(row.date)} – ${formatIsoDate(row.endDate)}`
+          : formatIsoDate(row.date)
+      }?`,
+      header: 'Rejeitar solicitação',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Rejeitar',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-danger',
+      accept: () => {
+        this.portalActionId.set(row.id);
+        this.portalService
+          .rejectRequest({
+            employeeId: row.employeeId,
+            year: row.year,
+            month: row.month,
+            date: row.date,
+            type: row.type,
+          })
+          .subscribe({
+            next: () => {
+              this.portalActionId.set(null);
+              this.messages.add({ severity: 'success', summary: 'Rejeitado', detail: 'Solicitação rejeitada.' });
+              this.load();
+              this.scheduleRefresh.notify();
+            },
+            error: (err) => {
+              this.portalActionId.set(null);
+              this.messages.add({
+                severity: 'error',
+                summary: 'Erro',
+                detail: err.error?.error ?? 'Falha ao rejeitar solicitação.',
+              });
+            },
+          });
+      },
+    });
+  }
+
+  isPortalActionLoading(rowId: string): boolean {
+    return this.portalActionId() === rowId;
   }
 
   loadEmployees(): void {
@@ -149,7 +265,15 @@ export class RequestedDayOffsComponent implements OnInit {
     this.dialogVisible.set(true);
   }
 
-  openEdit(row: RequestedDayOff): void {
+  openEdit(row: FolgasPedidasCadastroRow): void {
+    if (row.cadastroKind !== 'FP') {
+      this.messages.add({
+        severity: 'info',
+        summary: 'Edição',
+        detail: 'Folgas APAO aprovadas pelo portal não possuem edição nesta tela. Exclua e cadastre novamente se necessário.',
+      });
+      return;
+    }
     this.editingId.set(row.id);
     const iso = row.date.slice(0, 10);
     const d = new Date(`${iso}T12:00:00`);
@@ -284,15 +408,31 @@ export class RequestedDayOffsComponent implements OnInit {
       });
   }
 
-  confirmDelete(row: RequestedDayOff): void {
+  confirmDelete(row: FolgasPedidasCadastroRow): void {
+    const typeLabel = row.cadastroKind === 'FP' ? 'FP' : portalPendingRequestLabel(row.cadastroType);
     this.confirm.confirm({
-      message: `Excluir FP de ${row.employee?.name ?? row.employeeId} em ${formatIsoDate(row.date)}?`,
+      message: `Excluir ${typeLabel} de ${row.employee?.name ?? row.employeeId} em ${formatIsoDate(row.date)}?`,
       header: 'Confirmar exclusão',
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Excluir',
       rejectLabel: 'Cancelar',
       acceptButtonStyleClass: 'p-button-danger',
-      accept: () => this.delete(row.id),
+      accept: () => {
+        if (row.cadastroKind === 'FP') {
+          this.delete(row.id);
+          return;
+        }
+        this.portalService.deleteRegisteredApaoFolga(row.id).subscribe({
+          next: () => {
+            this.messages.add({ severity: 'success', summary: 'Excluído', detail: `${typeLabel} removida.` });
+            this.load();
+            this.scheduleRefresh.notify();
+          },
+          error: () => {
+            this.messages.add({ severity: 'error', summary: 'Erro', detail: 'Falha ao excluir.' });
+          },
+        });
+      },
     });
   }
 
@@ -323,20 +463,60 @@ export class RequestedDayOffsComponent implements OnInit {
   }
 
   private deleteSelected(): void {
-    const ids = this.selectedRows.map((r) => r.id);
+    const fpIds = this.selectedRows.filter((r) => r.cadastroKind === 'FP').map((r) => r.id);
+    const apaoIds = this.selectedRows.filter((r) => r.cadastroKind === 'APAO_PORTAL').map((r) => r.id);
+
+    if (fpIds.length === 0 && apaoIds.length === 0) return;
+
     this.deletingBatch.set(true);
-    this.service.deleteBatch(ids).subscribe({
-      next: (res) => {
-        this.deletingBatch.set(false);
-        this.messages.add({
-          severity: res.failed.length > 0 ? 'warn' : 'success',
-          summary: res.failed.length > 0 ? 'Parcial' : 'Excluído',
-          detail: batchDeleteDetail(res, 'FP'),
-        });
-        if (res.deleted > 0) {
-          this.load();
-          this.scheduleRefresh.notify();
+
+    const finish = (): void => {
+      this.deletingBatch.set(false);
+      this.load();
+      this.scheduleRefresh.notify();
+    };
+
+    if (fpIds.length > 0 && apaoIds.length === 0) {
+      this.service.deleteBatch(fpIds).subscribe({
+        next: (res) => {
+          this.messages.add({
+            severity: res.failed.length > 0 ? 'warn' : 'success',
+            summary: res.failed.length > 0 ? 'Parcial' : 'Excluído',
+            detail: batchDeleteDetail(res, 'FP'),
+          });
+          if (res.deleted > 0) finish();
+          else this.deletingBatch.set(false);
+        },
+        error: () => {
+          this.deletingBatch.set(false);
+          this.messages.add({ severity: 'error', summary: 'Erro', detail: 'Falha ao excluir selecionados.' });
+        },
+      });
+      return;
+    }
+
+    forkJoin(apaoIds.map((id) => this.portalService.deleteRegisteredApaoFolga(id))).subscribe({
+      next: () => {
+        if (fpIds.length > 0) {
+          this.service.deleteBatch(fpIds).subscribe({
+            next: (res) => {
+              this.messages.add({
+                severity: 'success',
+                summary: 'Excluído',
+                detail: `${apaoIds.length + res.deleted} registro(s) removido(s).`,
+              });
+              finish();
+            },
+            error: () => finish(),
+          });
+          return;
         }
+        this.messages.add({
+          severity: 'success',
+          summary: 'Excluído',
+          detail: `${apaoIds.length} registro(s) removido(s).`,
+        });
+        finish();
       },
       error: () => {
         this.deletingBatch.set(false);

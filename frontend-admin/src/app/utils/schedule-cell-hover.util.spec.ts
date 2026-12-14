@@ -31,4 +31,10 @@ describe('schedule-cell-hover.util', () => {
   it('monta OUTRO com descrição', () => {
     expect(buildCellHoverDetail('outro', 'OTR', { notes: 'Visita médica' })).toBe('Visita médica');
   });
+
+  it('exibe o detalhamento da reunião no hover', () => {
+    expect(buildCellHoverDetail('reuniao-assuntos', 'RA')).toBe(
+      'Reunião Adm. Alinhamento de assuntos AO.',
+    );
+  });
 });

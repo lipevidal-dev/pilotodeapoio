@@ -6,8 +6,6 @@ import { FormsModule } from '@angular/forms';
 
 import { RouterLink } from '@angular/router';
 
-import { CardModule } from 'primeng/card';
-
 import { ButtonModule } from 'primeng/button';
 
 import { CheckboxModule } from 'primeng/checkbox';
@@ -26,8 +24,6 @@ import { NextMotorConfigService } from '../../../services/next-motor-config.serv
 
 import { EmployeeService } from '../../../services/employee.service';
 
-import { ScheduleService } from '../../../services/schedule.service';
-
 import { ScheduleWorkspaceService } from '../../../services/schedule-workspace.service';
 
 import { ShiftService } from '../../../services/shift.service';
@@ -41,10 +37,10 @@ import type {
   PaoShiftParamFieldRow,
   PaoShiftParamsRow,
   PaoShiftRuleFieldRow,
-  ScheduleMonthResponse,
   Shift,
 } from '../../../models/api.models';
 import {
+  isApaoPreferenceShiftCode,
   isRateioShiftCode,
   RATEIO_SHIFT_ORDER,
   type RateioShiftCode,
@@ -62,12 +58,13 @@ import {
   shiftParamDefaultValue,
   type PaoShiftParamKind,
 } from '../../../utils/pao-shift-params.util';
-import {
-  computePaoDayBudget,
-  toPaoDayBudgetCompact,
-  type PaoDayBudget,
-  type PaoDayBudgetCompact,
-} from '../../../utils/pao-day-budget.util';
+
+/** Ordem das seções de regras após escopo, matriz PAO e turnos. */
+const MOTOR_RULE_SECTION_ORDER: NextMotorRuleCategory[] = [
+  'cobertura',
+  'pao',
+  'bloqueios',
+];
 
 /** Regras PAO exibidas na matriz por turno — não repetir no bloco global. */
 const PAO_RULES_IN_SHIFT_CARDS = new Set([
@@ -99,6 +96,21 @@ const FCF_WEEKDAY_OPTIONS = [
   { label: 'Domingo', value: 0 },
 ];
 
+const MOTOR_MONTH_OPTIONS = [
+  { label: 'Janeiro', value: 1 },
+  { label: 'Fevereiro', value: 2 },
+  { label: 'Março', value: 3 },
+  { label: 'Abril', value: 4 },
+  { label: 'Maio', value: 5 },
+  { label: 'Junho', value: 6 },
+  { label: 'Julho', value: 7 },
+  { label: 'Agosto', value: 8 },
+  { label: 'Setembro', value: 9 },
+  { label: 'Outubro', value: 10 },
+  { label: 'Novembro', value: 11 },
+  { label: 'Dezembro', value: 12 },
+];
+
 
 
 @Component({
@@ -114,8 +126,6 @@ const FCF_WEEKDAY_OPTIONS = [
     FormsModule,
 
     RouterLink,
-
-    CardModule,
 
     ButtonModule,
 
@@ -143,8 +153,6 @@ export class MotorEscalaConfigComponent implements OnInit {
 
   private readonly employeeService = inject(EmployeeService);
 
-  private readonly scheduleService = inject(ScheduleService);
-
   private readonly scheduleWorkspace = inject(ScheduleWorkspaceService);
 
   private readonly shiftService = inject(ShiftService);
@@ -156,10 +164,6 @@ export class MotorEscalaConfigComponent implements OnInit {
   readonly loading = signal(true);
 
   readonly saving = signal(false);
-
-  readonly motorLabel = signal('Motor automático');
-
-  readonly ready = signal(false);
 
   readonly enabledCount = signal(0);
 
@@ -175,11 +179,17 @@ export class MotorEscalaConfigComponent implements OnInit {
 
   readonly employees = signal<Employee[]>([]);
 
-  readonly scheduleMonthData = signal<ScheduleMonthResponse | null>(null);
-
-  readonly scheduleMonthLoading = signal(false);
-
   readonly shifts = signal<Shift[]>([]);
+
+  /** Preferência mensal escolhida pelo colaborador no portal (por employeeId). */
+  readonly portalMonthlyPrefs = signal<Record<string, { shiftId: string; shiftCode: string }>>({});
+
+  readonly motorYearSig = signal(this.scheduleWorkspace.year());
+
+  readonly motorMonthSig = signal(this.scheduleWorkspace.month());
+
+  /** Seções expandidas pelo usuário — inicia vazio (todas ocultas). */
+  private readonly expandedSections = signal<Set<string>>(new Set());
 
   private readonly enabledDraft = signal<Record<string, boolean>>({});
 
@@ -231,7 +241,25 @@ export class MotorEscalaConfigComponent implements OnInit {
 
   });
 
+  readonly orderedRuleGroupsBeforeApaoMetas = computed(() =>
+    this.pickRuleGroups(MOTOR_RULE_SECTION_ORDER),
+  );
 
+  readonly apaoParamsGroup = computed(() =>
+    this.groupedParams().find((g) => g.category === 'apao') ?? null,
+  );
+
+  readonly apaoRulesGroup = computed(() =>
+    this.groupedRules().find((g) => g.category === 'apao') ?? null,
+  );
+
+  readonly validacaoRulesGroup = computed(() =>
+    this.groupedRules().find((g) => g.category === 'validacao') ?? null,
+  );
+
+  readonly preferenciasRulesGroup = computed(() =>
+    this.groupedRules().find((g) => g.category === 'preferencias') ?? null,
+  );
 
   readonly groupedParams = computed(() => {
 
@@ -298,9 +326,14 @@ export class MotorEscalaConfigComponent implements OnInit {
   });
 
   readonly previewMonth = computed(() => ({
-    year: this.scheduleWorkspace.year(),
-    month: this.scheduleWorkspace.month(),
+    year: this.motorYearSig(),
+    month: this.motorMonthSig(),
   }));
+
+  readonly motorPeriodLabel = computed(() => {
+    const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    return `${months[this.motorMonthSig() - 1]}/${this.motorYearSig()}`;
+  });
 
   private readonly projectionInput = computed(() => ({
     enabled: this.enabledDraft(),
@@ -317,9 +350,9 @@ export class MotorEscalaConfigComponent implements OnInit {
   });
 
   private preferredShiftCodeFor(emp: Employee): string | null {
-    const pref = this.effectiveEmployeePref(emp);
-    if (!pref.preferredShiftId) return null;
-    return this.shifts().find((s) => s.id === pref.preferredShiftId)?.code?.toUpperCase() ?? null;
+    const shiftId = this.resolvedPreferredShiftId(emp);
+    if (!shiftId) return null;
+    return this.shifts().find((s) => s.id === shiftId)?.code?.toUpperCase() ?? null;
   }
 
   readonly scopeProjectionSummaryText = computed(() => {
@@ -341,6 +374,29 @@ export class MotorEscalaConfigComponent implements OnInit {
       }))
       .sort((a, b) => (RATEIO_SHIFT_ORDER.get(a.code) ?? 99) - (RATEIO_SHIFT_ORDER.get(b.code) ?? 99)),
   );
+
+  readonly apaoPreferenceShiftOptions = computed(() =>
+    this.shifts()
+      .filter((s) => s.active && isApaoPreferenceShiftCode(s.code))
+      .map((s) => ({
+        label: s.code.toUpperCase(),
+        value: s.id,
+        code: s.code.toUpperCase(),
+      }))
+      .sort((a, b) => a.code.localeCompare(b.code)),
+  );
+
+  readonly paoScopeEmployees = computed(() =>
+    this.employees().filter((e) => this.employeeRoleKind(e) === 'PAO'),
+  );
+
+  readonly apaoScopeEmployees = computed(() =>
+    this.employees().filter((e) => this.employeeRoleKind(e) === 'APAO'),
+  );
+
+  scopePrefTableColspan(shiftCount: number): number {
+    return 2 + shiftCount * 2;
+  }
 
   readonly fcfWeekdayOptions = FCF_WEEKDAY_OPTIONS;
 
@@ -399,13 +455,84 @@ export class MotorEscalaConfigComponent implements OnInit {
 
 
   ngOnInit(): void {
-
+    this.motorYearSig.set(this.scheduleWorkspace.year());
+    this.motorMonthSig.set(this.scheduleWorkspace.month());
     this.load();
-
-    this.loadScheduleMonth();
-
+    this.loadPortalMonthlyPrefs();
     this.loadShifts();
+  }
 
+  onMotorPeriodChange(): void {
+    this.loadPortalMonthlyPrefs();
+  }
+
+  motorPrevMonth(): void {
+    const m = this.motorMonthSig();
+    const y = this.motorYearSig();
+    if (m === 1) {
+      this.motorMonthSig.set(12);
+      this.motorYearSig.set(y - 1);
+    } else {
+      this.motorMonthSig.set(m - 1);
+    }
+    this.onMotorPeriodChange();
+  }
+
+  motorNextMonth(): void {
+    const m = this.motorMonthSig();
+    const y = this.motorYearSig();
+    if (m === 12) {
+      this.motorMonthSig.set(1);
+      this.motorYearSig.set(y + 1);
+    } else {
+      this.motorMonthSig.set(m + 1);
+    }
+    this.onMotorPeriodChange();
+  }
+
+  motorGoToday(): void {
+    const now = new Date();
+    this.motorYearSig.set(now.getFullYear());
+    this.motorMonthSig.set(now.getMonth() + 1);
+    this.onMotorPeriodChange();
+  }
+
+  isSectionExpanded(sectionId: string): boolean {
+    return this.expandedSections().has(sectionId);
+  }
+
+  toggleSection(sectionId: string): void {
+    this.expandedSections.update((current) => {
+      const next = new Set(current);
+      if (next.has(sectionId)) next.delete(sectionId);
+      else next.add(sectionId);
+      return next;
+    });
+  }
+
+  employeePortalShiftCode(emp: Employee): string | null {
+    return this.portalMonthlyPrefs()[emp.id]?.shiftCode ?? null;
+  }
+
+  portalPreferredShiftTitle(emp: Employee): string | null {
+    const code = this.employeePortalShiftCode(emp);
+    if (!code) return null;
+    const month =
+      MOTOR_MONTH_OPTIONS.find((m) => m.value === this.motorMonthSig())?.label ?? String(this.motorMonthSig());
+    return `Preferência do colaborador no portal (${month}/${this.motorYearSig()}): ${code}`;
+  }
+
+  isPortalPreferredShift(emp: Employee, shiftId: string): boolean {
+    return this.portalMonthlyPrefs()[emp.id]?.shiftId === shiftId;
+  }
+
+  private pickRuleGroups(categories: NextMotorRuleCategory[]) {
+    const byCategory = new Map(this.groupedRules().map((g) => [g.category, g]));
+    return categories
+      .map((category) => byCategory.get(category))
+      .filter((g): g is { category: NextMotorRuleCategory; label: string; items: NextMotorRuleRow[] } =>
+        g != null,
+      );
   }
 
 
@@ -441,10 +568,6 @@ export class MotorEscalaConfigComponent implements OnInit {
     this.configService.getConfig().subscribe({
 
       next: (data) => {
-
-        this.motorLabel.set(data.motorLabel);
-
-        this.ready.set(data.ready);
 
         this.enabledCount.set(data.enabledCount);
 
@@ -783,21 +906,6 @@ export class MotorEscalaConfigComponent implements OnInit {
     return formatEmployeeProjection(this.employeeProjection(emp));
   }
 
-  employeeDayBudget(emp: Employee): PaoDayBudget | null {
-    if (!this.isEmployeeInScope(emp.id) || this.employeeRoleKind(emp) !== 'PAO') return null;
-    return computePaoDayBudget(
-      emp,
-      this.projectionInput(),
-      this.scheduleMonthData(),
-      this.preferredShiftCodeFor(emp),
-    );
-  }
-
-  employeeDayBudgetCompact(emp: Employee): PaoDayBudgetCompact | null {
-    const budget = this.employeeDayBudget(emp);
-    return budget ? toPaoDayBudgetCompact(budget) : null;
-  }
-
   employeeRoleKind(emp: Employee): 'PAO' | 'APAO' | 'OTHER' {
     const code = (emp.cargoCode ?? emp.type ?? '').toUpperCase();
     if (code === 'APAO') return 'APAO';
@@ -806,12 +914,13 @@ export class MotorEscalaConfigComponent implements OnInit {
   }
 
   isEmployeePreferredShift(emp: Employee, shiftId: string): boolean {
-    return this.effectiveEmployeePref(emp).preferredShiftId === shiftId;
+    return this.resolvedPreferredShiftId(emp) === shiftId;
   }
 
   onEmployeePreferredShiftChange(emp: Employee, shiftId: string, checked: boolean): void {
     const current = this.effectiveEmployeePref(emp);
-    const preferredShiftId = checked ? shiftId : current.preferredShiftId === shiftId ? null : current.preferredShiftId;
+    const togglingOff = !checked && this.resolvedPreferredShiftId(emp) === shiftId;
+    const preferredShiftId = checked ? shiftId : togglingOff ? null : this.resolvedPreferredShiftId(emp);
     this.patchEmployeePref(emp.id, {
       preferredShiftId,
       restrictedShiftIds: preferredShiftId
@@ -872,19 +981,45 @@ export class MotorEscalaConfigComponent implements OnInit {
 
 
 
-  private loadScheduleMonth(): void {
+  private loadPortalMonthlyPrefs(): void {
     const { year, month } = this.previewMonth();
-    this.scheduleMonthLoading.set(true);
-    this.scheduleService.getSchedule(year, month).subscribe({
+    this.employeeService.listMonthlyShiftPreferences(year, month).subscribe({
       next: (data) => {
-        this.scheduleMonthData.set(data);
-        this.scheduleMonthLoading.set(false);
+        const map: Record<string, { shiftId: string; shiftCode: string }> = {};
+        for (const row of data.preferences) {
+          map[row.employeeId] = { shiftId: row.shiftId, shiftCode: row.shiftCode };
+        }
+        this.portalMonthlyPrefs.set(map);
       },
-      error: () => {
-        this.scheduleMonthData.set(null);
-        this.scheduleMonthLoading.set(false);
-      },
+      error: () => this.portalMonthlyPrefs.set({}),
     });
+  }
+
+  private resolvedPreferredShiftId(emp: Employee): string | null {
+    const draft = this.employeePrefsDraft()[emp.id];
+    if (draft?.preferredShiftId) return draft.preferredShiftId;
+    const portal = this.portalMonthlyPrefs()[emp.id]?.shiftId;
+    if (portal) return portal;
+    return emp.preferredShiftIds?.[0] ?? null;
+  }
+
+  private effectiveEmployeePref(emp: Employee): EmployeeMotorPref {
+    const draft = this.employeePrefsDraft()[emp.id];
+    const resolvedPreferred = this.resolvedPreferredShiftId(emp);
+    if (draft) {
+      return {
+        preferredShiftId: resolvedPreferred,
+        restrictedShiftIds: [...draft.restrictedShiftIds],
+        fcfPriorityShiftId: draft.fcfPriorityShiftId ?? this.defaultT9ShiftId(),
+        fcfWeekday: draft.fcfWeekday ?? null,
+      };
+    }
+    return {
+      preferredShiftId: resolvedPreferred,
+      restrictedShiftIds: [...(emp.restrictedShiftIds ?? [])],
+      fcfPriorityShiftId: this.defaultT9ShiftId(),
+      fcfWeekday: null,
+    };
   }
 
   private syncDraft(data: {
@@ -974,24 +1109,6 @@ export class MotorEscalaConfigComponent implements OnInit {
       if (ra !== rb) return true;
     }
     return false;
-  }
-
-  private effectiveEmployeePref(emp: Employee): EmployeeMotorPref {
-    const draft = this.employeePrefsDraft()[emp.id];
-    if (draft) {
-      return {
-        preferredShiftId: draft.preferredShiftId,
-        restrictedShiftIds: [...draft.restrictedShiftIds],
-        fcfPriorityShiftId: draft.fcfPriorityShiftId ?? this.defaultT9ShiftId(),
-        fcfWeekday: draft.fcfWeekday ?? null,
-      };
-    }
-    return {
-      preferredShiftId: emp.preferredShiftIds?.[0] ?? null,
-      restrictedShiftIds: [...(emp.restrictedShiftIds ?? [])],
-      fcfPriorityShiftId: this.defaultT9ShiftId(),
-      fcfWeekday: null,
-    };
   }
 
   private buildLocalShiftField(kind: PaoShiftParamKind, shiftCode: string): PaoShiftParamFieldRow {

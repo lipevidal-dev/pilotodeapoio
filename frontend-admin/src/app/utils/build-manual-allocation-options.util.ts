@@ -12,18 +12,24 @@ const PAO_OPERATIONAL_OPTIONS: AllocationSelectOption[] = [
   { key: 'FOLGA', label: 'Folga' },
   { key: 'FS', label: 'Folga Social' },
   { key: 'FP', label: 'Folga Pedida' },
+  { key: 'FANI', label: 'FANI (folga aniversário)' },
   { key: 'VOO', label: 'VOO' },
   { key: 'CURSO', label: 'Curso' },
+  { key: 'CURSO_ONLINE', label: 'Curso Online' },
   { key: 'SIMULADOR', label: 'Simulador' },
   { key: 'CMA', label: 'CMA' },
   { key: 'OUTRO', label: 'Outro' },
+  { key: 'REUNIAO_ASSUNTOS', label: 'Reunião de assuntos' },
   { key: 'ND', label: 'ND' },
 ];
 
 const APAO_OPERATIONAL_OPTIONS: AllocationSelectOption[] = [
   { key: 'FOLGA', label: 'Folga' },
   { key: 'FS', label: 'Folga Social' },
+  { key: 'FA', label: 'Folga Agrupada (FA)' },
   { key: 'FP', label: 'Folga Pedida' },
+  { key: 'FANI', label: 'FANI (folga aniversário)' },
+  { key: 'REUNIAO_ASSUNTOS', label: 'Reunião de assuntos' },
   { key: 'ND', label: 'ND' },
 ];
 

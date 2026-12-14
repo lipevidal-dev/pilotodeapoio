@@ -1,5 +1,8 @@
-/** URLs externas da transição — SVGs principais são inline no template. */
-export const TRANSITION_PRELOAD_URLS = ['assets/brand/transition-aero-texture.png'] as const;
+/** URLs da transição de login — pré-carrega logo e textura de fundo. */
+export const TRANSITION_PRELOAD_URLS = [
+  'assets/brand/logo-piloto-de-apoio.png',
+  'assets/brand/transition-aero-texture.png',
+] as const;
 
 let preloaded = false;
 

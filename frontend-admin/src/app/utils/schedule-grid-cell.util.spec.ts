@@ -15,11 +15,30 @@ describe('schedule-grid-cell.util', () => {
     expect(isSelectableCell({ display: 'T6', kind: 't6' })).toBe(false);
   });
 
+  it('célula TI6 (instrução) é arrastável e deletável', () => {
+    const cell = { display: 'TI6', kind: 'instruction-shift' as const };
+    expect(isDraggableCell(cell)).toBe(true);
+    expect(isDeletableCell(cell)).toBe(true);
+    expect(isProtectedDeletableCell(cell)).toBe(false);
+  });
+
+  it('RA é deletável e arrastável como as demais pré-alocações', () => {
+    const cell = { display: 'RA', kind: 'reuniao-assuntos' as const };
+    expect(isDraggableCell(cell)).toBe(true);
+    expect(isDeletableCell(cell)).toBe(true);
+  });
+
   it('célula preenchida é deletável e férias não', () => {
     expect(isDeletableCell({ display: 'T6', kind: 't6' })).toBe(true);
     expect(isDeletableCell({ display: 'FER', kind: 'ferias' })).toBe(false);
     expect(isProtectedDeletableCell({ display: 'FP', kind: 'fp' })).toBe(true);
     expect(isProtectedDeletableCell({ display: 'T6', kind: 't6' })).toBe(false);
+  });
+
+  it('fullyEditable permite excluir férias e T9', () => {
+    expect(isDeletableCell({ display: 'FER', kind: 'ferias' }, { fullyEditable: true })).toBe(true);
+    expect(isDraggableCell({ display: 'FER', kind: 'ferias' }, { fullyEditable: true })).toBe(true);
+    expect(isDeletableCell({ display: 'T9', kind: 'shift' }, { fullyEditable: true })).toBe(true);
   });
 
   it('FP em fim de semana é deletável e protegida', () => {

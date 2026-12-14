@@ -1,0 +1,82 @@
+<p-dialog
+  [header]="dialogTitle()"
+  [visible]="visible()"
+  (visibleChange)="visibleChange.emit($event)"
+  [modal]="true"
+  [style]="mobile() ? { width: 'min(100vw - 1.5rem, 26rem)' } : { width: '26rem' }"
+  [position]="mobile() ? 'bottom' : 'center'"
+  [draggable]="false"
+  styleClass="portal-request-dialog"
+  [class.portal-request-dialog--mobile]="mobile()"
+  (onHide)="onHide()"
+>  @if (context(); as ctx) {
+    <p class="dialog-date">{{ dateLabel() }}</p>
+
+    @if (ctx.pendingRequest; as pending) {
+      <div class="pending-box">
+        <p class="pending-title">
+          <i class="pi pi-exclamation-circle"></i>
+          Solicitação pendente
+        </p>
+        <p class="pending-type">{{ pending.label }}</p>
+        <p class="dialog-hint">
+          Esta solicitação ainda aguarda aprovação do administrador. Você pode excluí-la se tiver sido um engano.
+        </p>
+      </div>
+    } @else {
+      <p class="dialog-hint">Escolha o tipo de solicitação. O admin verá na escala com destaque até aprovar.</p>
+
+      <div class="option-grid">
+        @for (opt of requestOptions(); track opt.type) {
+          <button
+            type="button"
+            class="option-btn"
+            [class.option-btn--active]="selectedType() === opt.type"
+            (click)="pick(opt.type)"
+          >
+            <i [class]="opt.icon"></i>
+            <span>{{ opt.label }}</span>
+          </button>
+        }
+      </div>
+
+      <label class="notes-label" for="portalReqNotes">Observações (opcional)</label>
+      <textarea
+        pTextarea
+        id="portalReqNotes"
+        rows="2"
+        class="w-full"
+        [ngModel]="notes()"
+        (ngModelChange)="notes.set($event)"
+        placeholder="Detalhes para o administrador"
+      ></textarea>
+
+      @if (faHint(); as hint) {
+        <p class="dialog-hint" style="color: var(--p-orange-600, #c2410c); margin-top: 0.75rem">
+          {{ hint }}
+        </p>
+      }
+    }
+  }
+
+  <ng-template pTemplate="footer">
+    <p-button label="Fechar" severity="secondary" [text]="true" (onClick)="onHide()" />
+    @if (isCancelMode()) {
+      <p-button
+        label="Excluir solicitação"
+        icon="pi pi-trash"
+        severity="danger"
+        [loading]="submitting()"
+        (onClick)="cancelPending()"
+      />
+    } @else {
+      <p-button
+        label="Enviar solicitação"
+        icon="pi pi-check"
+        [disabled]="!canConfirm()"
+        [loading]="submitting()"
+        (onClick)="confirm()"
+      />
+    }
+  </ng-template>
+</p-dialog>

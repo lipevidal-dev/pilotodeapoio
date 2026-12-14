@@ -7,29 +7,30 @@
         <div class="brand-sub">Painel operacional · v{{ appVersion }}</div>
       </div>
     </div>
-    @for (section of navSections; track section.title ?? 'main') {
-      <nav class="nav">
-        @if (section.title) {
-          <div class="nav-section-title">{{ section.title }}</div>
-        }
-        @for (item of section.items; track item.route) {
-          <a
-            class="nav-link"
-            [routerLink]="item.route"
-            routerLinkActive="active"
-            [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
-          >
-            <i [class]="item.icon"></i>
-            <span>{{ item.label }}</span>
-            @if (pendingCount(item.route); as count) {
-              <span class="nav-badge" [attr.aria-label]="count + ' solicitação(ões) pendente(s)'">{{ count }}</span>
-            }
-          </a>
-        }
-      </nav>
-    }
+    <div class="sidebar-nav">
+      @for (section of navSections; track section.title ?? 'main') {
+        <nav class="nav">
+          @if (section.title) {
+            <div class="nav-section-title">{{ section.title }}</div>
+          }
+          @for (item of section.items; track item.route) {
+            <a
+              class="nav-link"
+              [routerLink]="item.route"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
+            >
+              <i [class]="item.icon"></i>
+              <span>{{ item.label }}</span>
+              @if (pendingCount(item.route); as count) {
+                <span class="nav-badge" [attr.aria-label]="count + ' solicitação(ões) pendente(s)'">{{ count }}</span>
+              }
+            </a>
+          }
+        </nav>
+      }
+    </div>
     <div class="sidebar-footer">
-      <span class="sidebar-footer-label">Ambiente local</span>
       <button type="button" class="logout-btn" (click)="logout()">
         <i class="pi pi-sign-out"></i>
         Sair
@@ -81,27 +82,29 @@
         </button>
       </div>
 
-      @for (section of navSections; track section.title ?? 'main') {
-        <div class="mobile-drawer__section">
-          @if (section.title) {
-            <div class="mobile-drawer__title">{{ section.title }}</div>
-          }
-          @for (item of section.items; track item.route) {
-            <button
-              type="button"
-              class="mobile-drawer__link"
-              [class.mobile-drawer__link--active]="isRouteActive(item.route)"
-              (click)="navigateFromDrawer(item.route)"
-            >
-              <i [class]="item.icon"></i>
-              <span>{{ item.label }}</span>
-              @if (pendingCount(item.route); as count) {
-                <span class="nav-badge">{{ count }}</span>
-              }
-            </button>
-          }
-        </div>
-      }
+      <div class="mobile-drawer__nav">
+        @for (section of navSections; track section.title ?? 'main') {
+          <div class="mobile-drawer__section">
+            @if (section.title) {
+              <div class="mobile-drawer__title">{{ section.title }}</div>
+            }
+            @for (item of section.items; track item.route) {
+              <button
+                type="button"
+                class="mobile-drawer__link"
+                [class.mobile-drawer__link--active]="isRouteActive(item.route)"
+                (click)="navigateFromDrawer(item.route)"
+              >
+                <i [class]="item.icon"></i>
+                <span>{{ item.label }}</span>
+                @if (pendingCount(item.route); as count) {
+                  <span class="nav-badge">{{ count }}</span>
+                }
+              </button>
+            }
+          </div>
+        }
+      </div>
 
       <button type="button" class="mobile-drawer__logout" (click)="logout(); closeMobileNav()">
         <i class="pi pi-sign-out"></i>

@@ -1,0 +1,27 @@
+:host ::ng-deep .portal-pending-card {
+  margin-bottom: 1rem;
+
+  .p-card-body {
+    padding-top: 0.75rem;
+  }
+}
+
+.section-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--gol-gray-dark, #2d2d2d);
+}
+
+.actions-header,
+.actions-cell {
+  min-width: 7.5rem;
+  text-align: right;
+}
+
+.actions-cell {
+  display: flex;
+  gap: 0.15rem;
+  justify-content: flex-end;
+  white-space: nowrap;
+}

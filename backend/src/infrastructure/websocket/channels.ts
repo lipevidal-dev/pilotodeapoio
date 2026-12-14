@@ -10,6 +10,10 @@ export const WS_CHANNELS = {
 } as const;
 
 export type WsEventType =
+  | "system.connected"
+  | "data.changed"
+  | "cursor.moved"
+  | "cursor.cleared"
   | "schedule.generation.started"
   | "schedule.generation.progress"
   | "schedule.generation.completed"

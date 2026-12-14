@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const validPreAllocLabel = z.enum(["SIMULADOR", "CURSO", "CMA", "OUTRO"]);
+const validPreAllocLabel = z.enum(["SIMULADOR", "CURSO", "CMA", "OUTRO", "REUNIÃO DE ASSUNTOS"]);
 
 export const createPreAllocationSchema = z.object({
   year: z.number().int().min(2000).max(2100),

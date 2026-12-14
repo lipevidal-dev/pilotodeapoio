@@ -1,5 +1,20 @@
 <div
   class="schedule-cell-wrap"
+  [class.schedule-cell-wrap--pending]="cell().requestPending"
+  [class.schedule-cell-wrap--swap]="!!cell().shiftSwap"
+  [class.schedule-cell-wrap--swap-0]="swapColorIndex() === 0"
+  [class.schedule-cell-wrap--swap-1]="swapColorIndex() === 1"
+  [class.schedule-cell-wrap--swap-2]="swapColorIndex() === 2"
+  [class.schedule-cell-wrap--swap-3]="swapColorIndex() === 3"
+  [class.schedule-cell-wrap--swap-4]="swapColorIndex() === 4"
+  [class.schedule-cell-wrap--swap-5]="swapColorIndex() === 5"
+  [class.schedule-cell-wrap--swap-6]="swapColorIndex() === 6"
+  [class.schedule-cell-wrap--swap-7]="swapColorIndex() === 7"
+  [class.schedule-cell-wrap--swap-pick-own]="cell().swapSelected && cell().swapSelectedSide !== 'peer'"
+  [class.schedule-cell-wrap--swap-pick-peer]="cell().swapSelected && cell().swapSelectedSide === 'peer'"
+  [class.schedule-cell-wrap--swap-highlight]="!!cell().swapHighlighted"
+  [class.schedule-cell-wrap--swap-applied]="!!cell().swapApplied && !cell().shiftSwap && !cell().swapSelected && !cell().swapHighlighted"
+  [class.schedule-cell-wrap--hover]="hoverVisible() && hasHoverDetail()"
   (mouseenter)="onMouseEnter($event)"
   (mouseleave)="onMouseLeave()"
   (mousedown)="onMouseDown($event)"
@@ -7,6 +22,16 @@
   <div class="schedule-cell" [class]="cssClass()">
     {{ cell().display || '·' }}
   </div>
+  @if (cell().swapApplied && !cell().shiftSwap && !cell().swapSelected && !cell().swapHighlighted) {
+    <span class="swap-applied-tip" aria-hidden="true" [attr.title]="cell().hoverDetail || 'Troca aceita'"></span>
+  }
+  @if (cell().shiftSwap) {
+    <span class="swap-sparkles" aria-hidden="true">
+      <span class="swap-sparkle swap-sparkle--1">✦</span>
+      <span class="swap-sparkle swap-sparkle--2">✧</span>
+      <span class="swap-sparkle swap-sparkle--3">✦</span>
+    </span>
+  }
   @if (hoverVisible() && hasHoverDetail()) {
     <div class="schedule-cell-hover" role="tooltip">
       @for (line of hoverLines(); track $index) {

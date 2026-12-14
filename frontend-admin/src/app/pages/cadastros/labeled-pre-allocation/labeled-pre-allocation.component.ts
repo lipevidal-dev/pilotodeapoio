@@ -27,6 +27,7 @@ import type { DayOccupancyMap } from '../../../utils/employee-occupancy.util';
 import { sortEmployeesBySeniority } from '../../../utils/employee-sort.util';
 import { OperationalCalendarComponent } from '../../../components/operational-calendar/operational-calendar.component';
 import { CadastroEmployeeFilterComponent } from '../../../components/cadastro-employee-filter/cadastro-employee-filter.component';
+import { PortalPendingRequestsCardComponent } from '../../../components/portal-pending-requests-card/portal-pending-requests-card.component';
 import { filterCadastroRowsByEmployee } from '../../../utils/cadastro-list-filter.util';
 import {
   batchDeleteDetail,
@@ -34,7 +35,12 @@ import {
   batchResultSeverity,
 } from '../../../utils/batch-result.util';
 import { datesToIsoList, formatIsoDate } from '../../../utils/date-format';
-import type { Employee, PreAllocation, UpdateLabeledPreAllocationPayload } from '../../../models/api.models';
+import type {
+  Employee,
+  PortalRequestType,
+  PreAllocation,
+  UpdateLabeledPreAllocationPayload,
+} from '../../../models/api.models';
 
 export interface LabeledCadastroRouteData {
   title: string;
@@ -63,6 +69,7 @@ export interface LabeledCadastroRouteData {
     TextareaModule,
     OperationalCalendarComponent,
     CadastroEmployeeFilterComponent,
+    PortalPendingRequestsCardComponent,
   ],
   templateUrl: './labeled-pre-allocation.component.html',
   styleUrl: '../cadastros-shared.scss',
@@ -81,6 +88,10 @@ export class LabeledPreAllocationComponent implements OnInit {
   private readonly confirm = inject(ConfirmationService);
 
   readonly config = this.route.snapshot.data as LabeledCadastroRouteData;
+
+  /** Tipos de solicitação do portal correspondentes a esta página. */
+  readonly pendingTypes: PortalRequestType[] =
+    this.routePendingType() === 'OUTRO' ? ['OUTRO', 'TURNO', 'REUNIAO_ASSUNTOS'] : [this.routePendingType()];
 
   readonly rows = signal<PreAllocation[]>([]);
   readonly employees = signal<Employee[]>([]);
@@ -127,6 +138,19 @@ export class LabeledPreAllocationComponent implements OnInit {
     this.selectedRows = [];
   }
 
+  private routePendingType(): PortalRequestType {
+    switch ((this.route.snapshot.data as LabeledCadastroRouteData).resource) {
+      case 'simulators':
+        return 'SIMULADOR';
+      case 'courses':
+        return 'CURSO';
+      case 'cmas':
+        return 'CMA';
+      default:
+        return 'OUTRO';
+    }
+  }
+
   private get service(): LabeledPreAllocationService {
     switch (this.config.resource) {
       case 'simulators':
@@ -161,7 +185,9 @@ export class LabeledPreAllocationComponent implements OnInit {
     this.loading.set(true);
     this.service.list({ year: this.filterYear, month: this.filterMonth }).subscribe({
       next: (data) => {
-        this.rows.set(data);
+        // Solicitações pendentes do portal aparecem no cartão dedicado acima,
+        // não na listagem de cadastros efetivos.
+        this.rows.set(data.filter((row) => !(row.notes ?? '').startsWith('__PENDING__')));
         this.selectedRows = [];
         this.loading.set(false);
       },

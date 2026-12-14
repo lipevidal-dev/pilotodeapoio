@@ -8,29 +8,31 @@
       </div>
     </div>
 
-    <nav class="nav">
-      <a
-        class="nav-link"
-        routerLink="/portal/escala"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-      >
-        <i class="pi pi-calendar"></i>
-        <span>Minha Escala</span>
-      </a>
-      <a class="nav-link" routerLink="/portal/preferencias-turno" routerLinkActive="active">
-        <i class="pi pi-sliders-h"></i>
-        <span>Preferências de Turno</span>
-      </a>
-      <a class="nav-link" routerLink="/portal/troca-turno" routerLinkActive="active">
-        <i class="pi pi-sync"></i>
-        <span>Troca de Turno</span>
-      </a>
-      <a class="nav-link" routerLink="/portal/ferias" routerLinkActive="active">
-        <i class="pi pi-sun"></i>
-        <span>Férias</span>
-      </a>
-    </nav>
+    <div class="sidebar-nav">
+      <nav class="nav">
+        <a
+          class="nav-link"
+          routerLink="/portal/escala"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+        >
+          <i class="pi pi-calendar"></i>
+          <span>Minha Escala</span>
+        </a>
+        <a class="nav-link" routerLink="/portal/preferencias-turno" routerLinkActive="active">
+          <i class="pi pi-sliders-h"></i>
+          <span>Preferências de Turno</span>
+        </a>
+        <a class="nav-link" routerLink="/portal/troca-turno" routerLinkActive="active">
+          <i class="pi pi-sync"></i>
+          <span>Troca de Turno</span>
+        </a>
+        <a class="nav-link" routerLink="/portal/ferias" routerLinkActive="active">
+          <i class="pi pi-sun"></i>
+          <span>Férias</span>
+        </a>
+      </nav>
+    </div>
 
     <div class="sidebar-footer">
       <button type="button" class="logout-btn" (click)="logout()">

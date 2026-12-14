@@ -1,0 +1,77 @@
+.dialog-hint {
+  margin: 0 0 0.85rem;
+  color: var(--p-text-muted-color, #64748b);
+  font-size: 0.9rem;
+}
+
+.scope-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.scope-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--p-content-border-color, #e2e8f0);
+  border-radius: 0.5rem;
+  background: var(--p-content-background, #fff);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.scope-option:hover {
+  border-color: var(--p-primary-color, #2563eb);
+}
+
+.scope-option--selected {
+  border-color: var(--p-primary-color, #2563eb);
+  background: color-mix(in srgb, var(--p-primary-color, #2563eb) 8%, white);
+}
+
+.scope-option__radio {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+  border: 2px solid var(--p-content-border-color, #94a3b8);
+  border-radius: 999px;
+  position: relative;
+}
+
+.scope-option--selected .scope-option__radio {
+  border-color: var(--p-primary-color, #2563eb);
+}
+
+.scope-option--selected .scope-option__radio::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  background: var(--p-primary-color, #2563eb);
+}
+
+.scope-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.scope-option__label {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--p-text-color, #0f172a);
+}
+
+.scope-option__desc {
+  font-size: 0.8rem;
+  color: var(--p-text-muted-color, #64748b);
+}

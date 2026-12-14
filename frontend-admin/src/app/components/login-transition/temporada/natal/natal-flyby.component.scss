@@ -1,0 +1,185 @@
+:host {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.natal-flyby {
+  position: absolute;
+  inset: 0;
+}
+
+.natal-dust-path {
+  position: absolute;
+  top: 6%;
+  left: 0;
+  width: 100%;
+  height: 9.5rem;
+}
+
+.natal-dust {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #ffe08a 42%, #ffbf00 68%, transparent 72%);
+  box-shadow: 0 0 8px 2px rgba(255, 214, 90, 0.55);
+  opacity: 0;
+  animation: natal-dust-pop 0.95s ease-out both;
+}
+
+.natal-dust:nth-child(3n) {
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  border-radius: 0;
+  background: #ffe9a3;
+}
+
+.natal-sleigh {
+  position: absolute;
+  top: 7%;
+  left: 0;
+  width: min(78vw, 460px);
+  animation: natal-sleigh-fly 6.4s cubic-bezier(0.22, 0.08, 0.2, 1) 0.22s both;
+  will-change: transform;
+}
+
+.natal-sleigh__trail {
+  position: absolute;
+  left: -4%;
+  top: 28%;
+  width: 38%;
+  height: 52%;
+  pointer-events: none;
+}
+
+.natal-trail-spark {
+  --i: 0;
+  position: absolute;
+  right: calc(var(--i) * 6%);
+  top: calc(28% + (var(--i) * 2.1%));
+  width: calc(5px + (var(--i) * 0.35px));
+  height: calc(5px + (var(--i) * 0.35px));
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #ffd76a 50%, transparent 71%);
+  box-shadow: 0 0 7px rgba(255, 200, 70, 0.8);
+  opacity: 0;
+  animation: natal-trail-twinkle 0.7s ease-out infinite;
+  animation-delay: calc(var(--i) * -0.08s);
+}
+
+.natal-trail-spark:nth-child(odd) {
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  border-radius: 0;
+  background: #fff3c4;
+}
+
+.natal-sleigh__art {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  animation: natal-bob 0.55s ease-in-out infinite alternate;
+}
+
+.natal-sleigh__art .reindeer {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: natal-gallop 0.34s ease-in-out infinite alternate;
+}
+
+.natal-sleigh__art .r2 {
+  animation-delay: 0.11s;
+}
+
+.natal-sleigh__art .r3 {
+  animation-delay: 0.2s;
+}
+
+.natal-sleigh__art .r4 {
+  animation-delay: 0.07s;
+}
+
+@keyframes natal-sleigh-fly {
+  0% {
+    transform: translate3d(-42vw, 10px, 0);
+  }
+  100% {
+    transform: translate3d(108vw, -18px, 0);
+  }
+}
+
+@keyframes natal-bob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes natal-gallop {
+  from {
+    transform: translateY(0) rotate(-2deg);
+  }
+  to {
+    transform: translateY(-3px) rotate(2.4deg);
+  }
+}
+
+@keyframes natal-dust-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) translateY(4px);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1.15) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4) translateY(10px);
+  }
+}
+
+@keyframes natal-trail-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  40% {
+    opacity: 0.95;
+    transform: scale(1.15);
+  }
+}
+
+@media (max-width: 768px) {
+  .natal-sleigh {
+    top: 5%;
+    width: min(88vw, 340px);
+  }
+
+  .natal-dust-path {
+    top: 4%;
+    height: 7.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .natal-sleigh,
+  .natal-sleigh__art,
+  .natal-sleigh__art .reindeer,
+  .natal-dust,
+  .natal-trail-spark {
+    animation: none !important;
+  }
+
+  .natal-sleigh {
+    transform: translate3d(18vw, 0, 0);
+    opacity: 0.9;
+  }
+
+  .natal-dust {
+    opacity: 0.35;
+  }
+}

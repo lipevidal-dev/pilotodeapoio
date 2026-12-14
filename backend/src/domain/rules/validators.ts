@@ -11,6 +11,7 @@ import {
 import { addDays, isInMonth, iterDays } from "./dates.js";
 import { buildPlannedWithHistory, consecutiveWorkCount } from "./consecutive.js";
 import {
+  assignmentProvidesPaoCoverage,
   buildRoleMap,
   buildShiftMapFromContext,
   listApaoWithoutPaoCompanion,
@@ -436,11 +437,15 @@ export class PaoCoveragePerDayRule implements Rule {
   readonly name = "PaoCoveragePerDayRule";
   validate(ctx: ScheduleContext): ValidationIssue[] {
     const roleMap = buildRoleMap(ctx);
+    const employeeById = new Map(ctx.employees.map((e) => [e.id, e]));
     const issues: ValidationIssue[] = [];
     for (const day of iterDays(ctx.year, ctx.month)) {
       for (const code of ["T6", "T7", "T8"] as const) {
         const has = ctx.assignments.some(
-          (a) => a.workDate === day && a.shiftCode === code && roleMap.get(a.employeeId) === "PAO",
+          (a) =>
+            a.workDate === day &&
+            roleMap.get(a.employeeId) === "PAO" &&
+            assignmentProvidesPaoCoverage(a, code, employeeById.get(a.employeeId)),
         );
         if (!has) {
           const ruleType =

@@ -20,6 +20,11 @@ const CELL_COLORS: Record<string, Rgb> = {
   'cell-fp-weekend': [187, 247, 208],
   'cell-folga-weekend': [187, 247, 208],
   'cell-ferias': [224, 242, 254],
+  'cell-ferias-0': [219, 234, 254],
+  'cell-ferias-1': [191, 219, 254],
+  'cell-ferias-2': [199, 210, 254],
+  'cell-ferias-3': [224, 242, 254],
+  'cell-ferias-4': [186, 230, 253],
   'cell-voo': [241, 90, 34],
   'cell-simulador': [55, 65, 81],
   'cell-curso': [254, 240, 138],
@@ -43,9 +48,21 @@ function toHex([r, g, b]: Rgb): string {
 }
 
 function styleForCell(cell: ScheduleCellData): { bg: string; fg: string } {
-  const cssClass = cellKindClass(cell.kind, cell.display);
-  const background = toHex(CELL_COLORS[cssClass] ?? CELL_COLORS['cell-empty']!);
-  const foreground = LIGHT_TEXT.has(cssClass) ? 'FFFFFF' : '111827';
+  const cssClass = cellKindClass(
+    cell.kind,
+    cell.display,
+    cell.requestPending,
+    cell.vacationColorIndex,
+  );
+  const cssClasses = cssClass.split(' ');
+  // A variação de férias vem depois da classe-base; no Excel ela deve prevalecer
+  // para manter a mesma distinção visual usada na grade.
+  const colorClass =
+    cssClasses.find((item) => item.startsWith('cell-ferias-') && CELL_COLORS[item] !== undefined) ??
+    cssClasses.find((item) => CELL_COLORS[item] !== undefined) ??
+    cssClass;
+  const background = toHex(CELL_COLORS[colorClass] ?? CELL_COLORS['cell-empty']!);
+  const foreground = LIGHT_TEXT.has(colorClass) ? 'FFFFFF' : '111827';
   return { bg: background, fg: foreground };
 }
 

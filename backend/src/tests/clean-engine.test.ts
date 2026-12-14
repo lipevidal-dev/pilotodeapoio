@@ -890,7 +890,45 @@ describe("CleanEngine", () => {
     const ws = new CleanWorkspace(input, options);
     ws.fillCoverageGaps();
     expect(ws.getShiftOnDay(junior.domainId, "2026-07-01")?.toUpperCase()).toBe("T6");
+    expect(ws.getShiftOnDay(junior.domainId, "2026-07-02")?.toUpperCase()).toBe("T6");
+    expect(ws.getShiftOnDay(junior.domainId, "2026-07-03")?.toUpperCase()).toBe("T6");
     expect(ws.getShiftOnDay(senior.domainId, "2026-07-01")).toBeUndefined();
+  });
+
+  it("cobertura T6: não cria turno isolado quando janela livre tem só 1 dia", () => {
+    const pao = emp(1, "Ana", "PAO", 1);
+    pao.uuid = "uuid-a";
+    const input: GenerationInput = {
+      year: 2026,
+      month: 7,
+      employees: [pao],
+      shifts: baseShifts(),
+      lockedAllocations: [
+        { employeeUuid: "uuid-a", date: "2026-07-02", label: "FOLGA PEDIDA" },
+        { employeeUuid: "uuid-a", date: "2026-07-03", label: "FOLGA PEDIDA" },
+      ],
+      vacationDays: [],
+      approvedDayOff: [],
+      flightDays: [],
+      preferredShifts: new Map([[1, new Set(["T7"])]]),
+    };
+    const options = {
+      motorVersion: MOTOR_VERSION_NEXT,
+      coverageShiftCodes: ["T6"],
+      enabledRules: {
+        preferred_shifts: true,
+        pao_meta_turnos: true,
+        locked_preallocations: true,
+        coverage_t6: true,
+      },
+      motorParams: {
+        [paoShiftParamId("meta_turnos", "T6")]: 20,
+      },
+    };
+    const ws = new CleanWorkspace(input, options);
+    ws.applyLockedPreAllocations();
+    ws.fillCoverageGaps();
+    expect(ws.getShiftOnDay(1, "2026-07-01")).toBeUndefined();
   });
 
   it("cobertura T8 fim de mês: dia 31 + pré-alocações agosto T8/ND CONTINUIDADE", () => {

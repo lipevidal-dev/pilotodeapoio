@@ -6,7 +6,12 @@ export interface VacationApiRecord {
   employeeId: string;
   startDate: string;
   endDate: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
   notes: string | null;
+  thirteenthAdvanceRequested: boolean;
+  thirteenthAdvanceStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
+  sellTenDaysRequested: boolean;
+  sellTenDaysStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
   createdAt: string;
   updatedAt: string;
   employee?: {
@@ -25,7 +30,12 @@ export function vacationToApi(row: VacationRow): VacationApiRecord {
     employeeId: row.employeeId,
     startDate: isoDateKey(row.startDate),
     endDate: isoDateKey(row.endDate),
+    status: row.status,
     notes: row.notes,
+    thirteenthAdvanceRequested: row.thirteenthAdvanceRequested,
+    thirteenthAdvanceStatus: row.thirteenthAdvanceStatus,
+    sellTenDaysRequested: row.sellTenDaysRequested,
+    sellTenDaysStatus: row.sellTenDaysStatus,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     employee: row.employee

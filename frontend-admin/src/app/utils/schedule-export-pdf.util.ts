@@ -4,6 +4,7 @@ import { jsPDF } from 'jspdf';
 export const SCHEDULE_EXPORT_AREA_ID = 'schedule-grid-export-area';
 
 const CAPTURE_CLASS = 'schedule-grid-export-area--capturing';
+const CAPTURE_STAGE_ATTR = 'data-schedule-pdf-capture-stage';
 const A4_MARGIN_MM = 8;
 const TITLE_HEIGHT_MM = 10;
 
@@ -26,9 +27,7 @@ function resolveExportElement(rootId: string): HTMLElement | null {
   );
 }
 
-function prepareCloneForCapture(doc: Document): void {
-  const area = doc.getElementById(SCHEDULE_EXPORT_AREA_ID);
-  if (!area) return;
+function prepareAreaForCapture(area: HTMLElement): void {
 
   area.classList.add(CAPTURE_CLASS);
 
@@ -37,8 +36,9 @@ function prepareCloneForCapture(doc: Document): void {
     el.style.display = 'none';
   });
 
-  // Estas regras são aplicadas somente ao clone capturado pelo PDF, nunca à tela.
+  // Estas regras são aplicadas somente à cópia usada pelo PDF, nunca à tela.
   area.querySelectorAll<HTMLElement>('.grid-legend-row, .schedule-legend').forEach((el) => {
+    el.style.display = 'flex';
     el.style.width = 'max-content';
     el.style.minWidth = '100%';
     el.style.flexWrap = 'nowrap';
@@ -63,22 +63,63 @@ function prepareCloneForCapture(doc: Document): void {
   area.querySelectorAll<HTMLElement>('.schedule-grid-wrap, .schedule-grid-scroller').forEach((el) => {
     el.style.overflow = 'visible';
     el.style.maxWidth = 'none';
+    el.style.maxHeight = 'none';
+    el.style.height = 'auto';
     el.style.width = `${el.scrollWidth}px`;
   });
+
+  // A grade pode ultrapassar a altura visível do contêiner. Na cópia, a área
+  // precisa assumir a altura real da tabela para não cortar o último colaborador.
+  const table = area.querySelector<HTMLElement>('.schedule-grid');
+  if (table) {
+    table.style.height = 'auto';
+    const areaTop = area.getBoundingClientRect().top;
+    const tableTop = table.getBoundingClientRect().top;
+    const fullHeight = Math.ceil(tableTop - areaTop + table.scrollHeight);
+    area.style.height = 'auto';
+    area.style.minHeight = `${fullHeight}px`;
+  }
 
   area.querySelectorAll<HTMLElement>('.col-crosshair, .col-crosshair-focus').forEach((el) => {
     el.classList.remove('col-crosshair', 'col-crosshair-focus');
   });
 }
 
+function prepareCloneForCapture(doc: Document): void {
+  const area = doc.querySelector<HTMLElement>(`[${CAPTURE_STAGE_ATTR}]`);
+  if (area) prepareAreaForCapture(area);
+}
+
+function createCaptureStage(element: HTMLElement): HTMLElement {
+  const stage = element.cloneNode(true) as HTMLElement;
+  const sourceTable = element.querySelector<HTMLElement>('.schedule-grid');
+  const sourceWidth = Math.ceil(Math.max(element.scrollWidth, sourceTable?.scrollWidth ?? 0));
+
+  stage.removeAttribute('id');
+  stage.setAttribute(CAPTURE_STAGE_ATTR, 'true');
+  stage.style.position = 'fixed';
+  stage.style.top = '0';
+  stage.style.left = '0';
+  stage.style.zIndex = '-1';
+  stage.style.pointerEvents = 'none';
+  stage.style.width = `${sourceWidth}px`;
+  stage.style.maxWidth = 'none';
+  stage.style.height = 'auto';
+  stage.style.overflow = 'visible';
+  document.body.appendChild(stage);
+  prepareAreaForCapture(stage);
+  return stage;
+}
+
 async function captureFullElement(element: HTMLElement): Promise<HTMLCanvasElement> {
-  element.classList.add(CAPTURE_CLASS);
+  const stage = createCaptureStage(element);
 
   try {
-    const width = element.scrollWidth;
-    const height = element.scrollHeight;
+    const table = stage.querySelector<HTMLElement>('.schedule-grid');
+    const width = Math.ceil(Math.max(stage.scrollWidth, table?.scrollWidth ?? 0));
+    const height = Math.ceil(Math.max(stage.scrollHeight, table?.scrollHeight ?? 0));
 
-    return await html2canvas(element, {
+    return await html2canvas(stage, {
       scale: 2,
       useCORS: true,
       allowTaint: true,
@@ -88,11 +129,11 @@ async function captureFullElement(element: HTMLElement): Promise<HTMLCanvasEleme
       windowWidth: width,
       windowHeight: height,
       scrollX: 0,
-      scrollY: -window.scrollY,
+      scrollY: 0,
       onclone: prepareCloneForCapture,
     });
   } finally {
-    element.classList.remove(CAPTURE_CLASS);
+    stage.remove();
   }
 }
 

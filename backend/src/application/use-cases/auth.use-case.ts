@@ -9,7 +9,7 @@ import {
 import { hashPassword, verifyPassword } from "../../infrastructure/auth/password.js";
 import { createAuthToken, verifyAuthToken } from "../../infrastructure/auth/token.js";
 import { userRepository } from "../../infrastructure/repositories/user.repository.js";
-import { createMfaChallenge, createMfaQrCode, createMfaSecret, decryptMfaSecret, encryptMfaSecret, verifyMfaChallenge, verifyMfaCode } from "../../infrastructure/auth/mfa.js";
+import { createMfaQrCode, createMfaSecret, decryptMfaSecret, encryptMfaSecret, verifyMfaChallenge, verifyMfaCode } from "../../infrastructure/auth/mfa.js";
 
 export interface AuthUserDto {
   id: string;
@@ -49,22 +49,12 @@ function toAuthUser(row: {
 }
 
 export class AuthUseCase {
-  async login(login: string, password: string): Promise<MfaChallengeDto | MfaSetupChallengeDto> {
+  async login(login: string, password: string): Promise<LoginResultDto> {
     const user = await userRepository.findByEmail(login);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       throw new InvalidCredentialsError();
     }
-    if (user.mfaEnabled && user.mfaSecret) {
-      return { mfaRequired: true, challengeToken: createMfaChallenge(user.id) };
-    }
-    const secret = createMfaSecret();
-    await userRepository.update(user.id, { mfaSecret: encryptMfaSecret(secret), mfaEnabled: false });
-    return {
-      mfaSetupRequired: true,
-      challengeToken: createMfaChallenge(user.id),
-      qrCodeDataUrl: await createMfaQrCode(user.email, secret),
-      manualKey: secret,
-    };
+    return this.createSession(user);
   }
 
   async completeMfaLogin(challengeToken: string, code: string): Promise<LoginResultDto> {
@@ -84,7 +74,7 @@ export class AuthUseCase {
     // TOTP não é vinculado a um aparelho. Para adicionar outro celular ou
     // computador, reutilizamos a mesma chave já cadastrada; gerar outra chave
     // aqui invalidaria o Microsoft Authenticator que já está funcionando.
-    if (user.mfaEnabled && user.mfaSecret) {
+    if (user.mfaSecret) {
       const secret = decryptMfaSecret(user.mfaSecret);
       return { qrCodeDataUrl: await createMfaQrCode(user.email, secret), manualKey: secret };
     }

@@ -2,13 +2,10 @@ import { Component, computed, effect, input, output, signal } from '@angular/cor
 
 import { CommonModule } from '@angular/common';
 
-import { FormsModule } from '@angular/forms';
-
 import { ButtonModule } from 'primeng/button';
 
 import { DialogModule } from 'primeng/dialog';
 
-import { SelectModule } from 'primeng/select';
 
 import type { EmployeeType, ManualAllocationType, Shift } from '../../models/api.models';
 
@@ -44,7 +41,7 @@ export interface AllocationPopupContext {
 
   standalone: true,
 
-  imports: [CommonModule, FormsModule, DialogModule, ButtonModule, SelectModule],
+  imports: [CommonModule, DialogModule, ButtonModule],
 
   templateUrl: './schedule-allocation-popup.component.html',
 
@@ -66,7 +63,7 @@ export class ScheduleAllocationPopupComponent {
 
 
 
-  readonly optionSelected = output<ManualAllocationOption>();
+  readonly optionSelected = output<{ option: ManualAllocationOption; notes?: string; countsAsShift?: boolean }>();
 
   readonly closed = output<void>();
 
@@ -75,12 +72,48 @@ export class ScheduleAllocationPopupComponent {
   readonly dialogVisible = signal(false);
 
   readonly selectedOption = signal<ManualAllocationOption | null>(null);
+  readonly notes = signal('');
+  readonly countsAsShift = signal(false);
 
   readonly selectOptions = computed(() => {
     const ctx = this.context();
     const employeeType = ctx?.employeeType ?? 'PAO';
     return buildManualAllocationOptions(this.shifts(), employeeType);
   });
+
+  readonly shiftOptions = computed(() => this.selectOptions().filter((option) => this.isShift(option.key)));
+  readonly operationalOptions = computed(() =>
+    this.selectOptions().filter((option) => !this.isShift(option.key) && option.key !== 'CLEAR'),
+  );
+
+  isShift(key: ManualAllocationType): boolean {
+    return ['ADM', 'FCF', 'T1', 'T2', 'T3', 'T4', 'T6', 'T7', 'T8', 'T9', 'T8_BLOCK'].includes(key);
+  }
+
+  optionClass(key: ManualAllocationType): string {
+    if (key === 'CLEAR') return 'alloc-option--clear';
+    if (this.isShift(key)) return 'alloc-option--shift';
+    const classes: Partial<Record<ManualAllocationType, string>> = {
+      FOLGA: 'alloc-option--folga', FS: 'alloc-option--fs', FA: 'alloc-option--fa', FP: 'alloc-option--fp',
+      FANI: 'alloc-option--fani', VOO: 'alloc-option--voo', CURSO: 'alloc-option--curso', CURSO_ONLINE: 'alloc-option--curso-online',
+      SIMULADOR: 'alloc-option--simulador', CMA: 'alloc-option--cma', OUTRO: 'alloc-option--outro',
+      REUNIAO_ASSUNTOS: 'alloc-option--reuniao', ND: 'alloc-option--nd',
+    };
+    return classes[key] ?? 'alloc-option--other';
+  }
+
+  choose(key: ManualAllocationType): void {
+    this.selectedOption.set(key);
+  }
+
+  hasNotesField(): boolean {
+    const key = this.selectedOption();
+    return !!key && key !== 'CLEAR' && !this.isShift(key) && key !== 'VOO';
+  }
+
+  isCourseSelected(): boolean {
+    return this.selectedOption() === 'CURSO';
+  }
 
 
 
@@ -93,6 +126,8 @@ export class ScheduleAllocationPopupComponent {
       if (this.visible()) {
 
         this.selectedOption.set(null);
+        this.notes.set('');
+        this.countsAsShift.set(false);
 
       }
 
@@ -170,7 +205,12 @@ export class ScheduleAllocationPopupComponent {
 
     if (!option) return;
 
-    this.optionSelected.emit(option);
+    const notes = this.notes().trim();
+    this.optionSelected.emit({
+      option,
+      notes: notes || undefined,
+      countsAsShift: this.isCourseSelected() && this.countsAsShift(),
+    });
 
   }
 

@@ -121,22 +121,39 @@ export function validatePreAllocationsPreserved(
 }
 
 export function validateT8NdStructure(
-  _input: GenerationInput,
+  input: GenerationInput,
   assignments: GeneratedAssignment[],
   allocations: GeneratedAllocation[],
 ): ValidationIssue[] {
   const byEmpDay = new Map<string, string>();
+  // Histórico do mês anterior (ex.: T8 em 31/07) conta no par T8/T8 → ND em 02/08.
+  for (const a of input.crossMonthHistory?.assignments ?? []) {
+    byEmpDay.set(`${a.employeeUuid}|${a.date}`, a.shiftCode.toUpperCase());
+  }
   for (const a of assignments) {
     byEmpDay.set(`${a.employeeUuid}|${a.date}`, a.shiftCode.toUpperCase());
   }
+  // Pré-alocações T8 fixas de continuidade no mês (quando ainda não viraram assignment).
+  for (const lock of input.lockedAllocations ?? []) {
+    if (lock.label.toUpperCase() !== "T8") continue;
+    const key = `${lock.employeeUuid}|${lock.date}`;
+    if (!byEmpDay.has(key)) byEmpDay.set(key, "T8");
+  }
+
   const ndDays = new Set(
     allocations
-      .filter((a) => normalizeOperationalLabel(a.label).toUpperCase() === "ND")
+      .filter((a) => {
+        const n = normalizeOperationalLabel(a.label).toUpperCase();
+        return n === "ND" || n === "ND CONTINUIDADE";
+      })
       .map((a) => `${a.employeeUuid}|${a.date}`),
   );
 
   const out: ValidationIssue[] = [];
-  const days = new Set(assignments.map((a) => a.date));
+  const days = new Set([
+    ...assignments.map((a) => a.date),
+    ...allocations.map((a) => a.date),
+  ]);
   for (const a of assignments) {
     if (a.shiftCode.toUpperCase() !== "T8") continue;
     const prev = addDays(a.date, -1);
@@ -169,6 +186,26 @@ export function validateT8NdStructure(
       );
     }
   }
+
+  for (const a of allocations) {
+    const label = normalizeOperationalLabel(a.label).toUpperCase();
+    if (label !== "ND" && label !== "ND CONTINUIDADE") continue;
+    const prev = addDays(a.date, -1);
+    const prev2 = addDays(a.date, -2);
+    const t8Prev = byEmpDay.get(`${a.employeeUuid}|${prev}`) === "T8";
+    const t8Prev2 = byEmpDay.get(`${a.employeeUuid}|${prev2}`) === "T8";
+    if (t8Prev && t8Prev2) continue;
+    out.push(
+      issue(
+        "ORPHAN_ND",
+        `ND em ${a.date} sem par T8/T8 nos dias anteriores`,
+        a.employeeUuid,
+        a.date,
+        "CRÍTICA",
+      ),
+    );
+  }
+
   return out;
 }
 

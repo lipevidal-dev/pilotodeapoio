@@ -1,6 +1,7 @@
 import {
   buildScheduleGrid,
   cellKindClass,
+  daysFromIsoList,
   labelDisplayPriority,
   mapCellToCalendarDisplay,
   mapLabelToCell,
@@ -191,6 +192,10 @@ describe('schedule-cell.mapper — cores por turno', () => {
   it('10. FANI exibe sigla e conta em folgas', () => {
     expect(mapLabelToCell('FOLGA ANIVERSÁRIO').display).toBe('FANI');
     expect(mapLabelToCell('FOLGA ANIVERSÁRIO').kind).toBe('fani');
+    expect(mapLabelToCell('ND CONTINUIDADE').display).toBe('ND');
+    expect(mapLabelToCell('ND CONTINUIDADE').kind).toBe('nd');
+    expect(mapLabelToCell('T8').kind).toBe('shift');
+    expect(mapLabelToCell('T8').display).toBe('T8');
 
     const emp: Employee = {
       id: 'pao-1',
@@ -374,7 +379,7 @@ describe('schedule-cell.mapper — cores por turno', () => {
     expect(grid.groups[0].rows[0].summary.cursos).toBe(1);
   });
 
-  it('preAllocation FOLGA PEDIDA aparece como FP na grade', () => {
+  it('preAllocation FOLGA PEDIDA aparece como FP na grade via operationalCadastros', () => {
     const emp: Employee = {
       id: 'pao-1',
       name: 'PAO Test',
@@ -397,7 +402,15 @@ describe('schedule-cell.mapper — cores por turno', () => {
           label: 'FOLGA PEDIDA',
         },
       ],
-      operationalCadastros: [],
+      operationalCadastros: [
+        {
+          id: 'pre-fp',
+          employeeId: 'pao-1',
+          date: '2026-06-11T12:00:00.000Z',
+          label: 'FOLGA PEDIDA',
+          source: 'pre_allocation',
+        },
+      ],
     });
     expect(grid.groups[0].rows[0].cells[10].display).toBe('FP');
     expect(grid.groups[0].rows[0].summary.fp).toBe(1);
@@ -470,6 +483,12 @@ describe('schedule-cell.mapper — cores por turno', () => {
     expect(cell.display).toBe('OTR');
     expect(cell.kind).toBe('outro');
     expect(cell.title).toBe('Visita médica');
+  });
+
+  it('Reunião de assuntos é identificada como RA', () => {
+    expect(mapLabelToCell('REUNIÃO DE ASSUNTOS')).toEqual({
+      display: 'RA', kind: 'reuniao-assuntos', title: 'Reunião de assuntos',
+    });
   });
 
   it('operationalCadastros exibe FER no último dia inclusivo do período', () => {
@@ -685,5 +704,379 @@ describe('schedule-cell.mapper — cores por turno', () => {
     const summary = grid.groups[0].rows[0].summary;
     expect(summary.fa).toBe(2);
     expect(summary.folgas).toBe(2);
+  });
+
+  it('FA pendente do portal aparece com requestPending na grade', () => {
+    const emp: Employee = {
+      id: 'apao-1',
+      name: 'APAO Test',
+      type: 'APAO',
+      roleId: 'role-apao',
+      cargoCode: 'APAO',
+      cargoName: 'Auxiliar de Piloto de Apoio Operacional',
+      active: true,
+    };
+    const grid = buildScheduleGrid({
+      year: 2026,
+      month: 6,
+      employees: [emp],
+      assignments: [],
+      preAllocations: [
+        {
+          id: 'fa-pending',
+          employeeId: 'apao-1',
+          date: '2026-06-15T12:00:00.000Z',
+          label: 'FOLGA AGRUPADA',
+          notes: '__PENDING__',
+        },
+      ],
+      operationalCadastros: [
+        {
+          id: 'fa-pending',
+          employeeId: 'apao-1',
+          date: '2026-06-15T12:00:00.000Z',
+          label: 'FOLGA AGRUPADA',
+          source: 'pre_allocation',
+          metadata: { requestStatus: 'PENDING', requestId: 'fa-pending' },
+        },
+      ],
+    });
+    const cell = grid.groups[0].rows[0].cells[14];
+    expect(cell.display).toBe('FA');
+    expect(cell.requestPending).toBe(true);
+    expect(cell.requestId).toBe('fa-pending');
+    expect(cellKindClass(cell.kind, cell.display, cell.requestPending)).toContain('cell-pending');
+  });
+
+  it('FÉRIAS pendente aparece azul com requestPending e requestId', () => {
+    const emp: Employee = {
+      id: 'pao-1',
+      name: 'PAO Test',
+      type: 'PAO',
+      roleId: 'role-pao',
+      cargoCode: 'PAO',
+      cargoName: 'Piloto de Apoio Operacional',
+      active: true,
+    };
+    const grid = buildScheduleGrid({
+      year: 2026,
+      month: 8,
+      employees: [emp],
+      assignments: [],
+      preAllocations: [],
+      operationalCadastros: [
+        {
+          id: 'vacation-pending-v1-2026-08-10',
+          employeeId: 'pao-1',
+          date: '2026-08-10T12:00:00.000Z',
+          label: 'FÉRIAS',
+          source: 'vacation',
+          metadata: { requestStatus: 'PENDING', requestId: 'v1' },
+        },
+      ],
+    });
+    const cell = grid.groups[0].rows[0].cells[9];
+    expect(cell.display).toBe('FER');
+    expect(cell.kind).toBe('ferias');
+    expect(cell.requestPending).toBe(true);
+    expect(cell.requestId).toBe('v1');
+    expect(cellKindClass(cell.kind, cell.display, cell.requestPending)).toContain('cell-pending');
+  });
+
+  it('separa CMTE abaixo de PAO e dá tons azuis distintos às férias aprovadas', () => {
+    const pao: Employee = {
+      id: 'pao-normal', name: 'PAO Normal', type: 'PAO', roleId: 'role-pao',
+      cargoCode: 'PAO', cargoName: 'Piloto de Apoio Operacional', active: true,
+    };
+    const cmte: Employee = {
+      ...pao, id: 'cmte-1', name: 'CMTE Teste', isCmte: true,
+    };
+    const apao: Employee = {
+      ...pao, id: 'apao-1', name: 'APAO Teste', type: 'APAO', roleId: 'role-apao',
+      cargoCode: 'APAO', cargoName: 'Auxiliar de Piloto de Apoio Operacional',
+    };
+    const grid = buildScheduleGrid({
+      year: 2026,
+      month: 10,
+      employees: [pao, cmte, apao],
+      assignments: [],
+      preAllocations: [],
+      operationalCadastros: [
+        { id: 'fer-pao', employeeId: pao.id, date: '2026-10-10T12:00:00.000Z', label: 'FÉRIAS', source: 'vacation', metadata: { requestStatus: 'APPROVED' } },
+        { id: 'fer-apao', employeeId: apao.id, date: '2026-10-10T12:00:00.000Z', label: 'FÉRIAS', source: 'vacation', metadata: { requestStatus: 'APPROVED' } },
+        { id: 'fer-pendente', employeeId: cmte.id, date: '2026-10-11T12:00:00.000Z', label: 'FÉRIAS', source: 'vacation', metadata: { requestStatus: 'PENDING' } },
+      ],
+    });
+
+    expect(grid.groups.map((group) => group.type)).toEqual(['PAO', 'CMTE', 'APAO']);
+    expect(grid.groups[1].rows[0].isCmte).toBe(true);
+
+    const paoVacation = grid.groups[0].rows[0].cells[9];
+    const apaoVacation = grid.groups[2].rows[0].cells[9];
+    const pendingVacation = grid.groups[1].rows[0].cells[10];
+    expect(paoVacation.vacationColorIndex).not.toBe(apaoVacation.vacationColorIndex);
+    expect(cellKindClass(paoVacation.kind, paoVacation.display, false, paoVacation.vacationColorIndex)).toMatch(/cell-ferias-[0-4]/);
+    expect(cellKindClass(pendingVacation.kind, pendingVacation.display, pendingVacation.requestPending)).toContain('cell-pending');
+  });
+});
+
+describe('schedule-cell.mapper — lingueta de troca', () => {
+  const emp = (id: string, name: string, type: 'PAO' | 'APAO' = 'PAO'): Employee => ({
+    id,
+    name,
+    type,
+    roleId: `role-${type.toLowerCase()}`,
+    cargoCode: type,
+    cargoName: type,
+    active: true,
+  });
+
+  it('daysFromIsoList filtra o mês e não expande bloco consecutivo', () => {
+    expect(daysFromIsoList(['2026-12-10', '2026-11-03'], '2026-12-01', 5, 2026, 12)).toEqual([10]);
+    expect(daysFromIsoList(undefined, '2026-12-10', 3, 2026, 12)).toEqual([10]);
+    expect(daysFromIsoList(['2026-11-03'], '2026-11-03', 1, 2026, 12)).toEqual([]);
+  });
+
+  it('marca lingueta só nos dias da troca naquele mês e ignora SELF no-op', () => {
+    const a = emp('a', 'Fulano');
+    const b = emp('b', 'Ciclano');
+    const c = emp('c', 'Beltrano');
+    const grid = buildScheduleGrid({
+      year: 2026,
+      month: 12,
+      employees: [a, b, c],
+      assignments: [
+        {
+          id: '1',
+          scheduleMonthId: 'm1',
+          employeeId: 'a',
+          date: '2026-12-10T12:00:00.000Z',
+          shiftCode: 'T6',
+          label: null,
+          source: 'GENERATOR',
+        },
+        {
+          id: '2',
+          scheduleMonthId: 'm1',
+          employeeId: 'b',
+          date: '2026-12-11T12:00:00.000Z',
+          shiftCode: 'T7',
+          label: null,
+          source: 'GENERATOR',
+        },
+      ],
+      preAllocations: [],
+      shiftSwaps: [
+        {
+          id: 'real',
+          kind: 'PEER',
+          date: '2026-12-10',
+          targetDate: '2026-12-11',
+          requesterDates: ['2026-12-10'],
+          targetDates: ['2026-12-11'],
+          requesterEmployeeId: 'a',
+          requesterName: 'Fulano',
+          requesterShiftCode: 'T6',
+          targetEmployeeId: 'b',
+          targetName: 'Ciclano',
+          targetShiftCode: 'T7',
+          status: 'APPROVED',
+        },
+        {
+          id: 'noop',
+          kind: 'SELF',
+          date: '2026-12-05',
+          targetDate: '2026-12-05',
+          requesterDates: ['2026-12-05'],
+          targetDates: ['2026-12-05'],
+          requesterEmployeeId: 'c',
+          requesterName: 'Beltrano',
+          requesterShiftCode: 'T6',
+          targetEmployeeId: 'c',
+          targetName: 'Beltrano',
+          targetShiftCode: 'T6',
+          status: 'APPROVED',
+        },
+        {
+          id: 'other-month',
+          kind: 'PEER',
+          date: '2026-11-10',
+          targetDate: '2026-11-12',
+          requesterDates: ['2026-11-10'],
+          targetDates: ['2026-11-12'],
+          requesterEmployeeId: 'a',
+          requesterName: 'Fulano',
+          requesterShiftCode: 'T6',
+          targetEmployeeId: 'b',
+          targetName: 'Ciclano',
+          targetShiftCode: 'T8',
+          status: 'APPROVED',
+        },
+      ],
+    });
+
+    const rowA = grid.groups[0].rows.find((r) => r.employeeId === 'a')!;
+    const rowB = grid.groups[0].rows.find((r) => r.employeeId === 'b')!;
+    const rowC = grid.groups[0].rows.find((r) => r.employeeId === 'c')!;
+    expect(rowA.cells[9].swapApplied).toBe(true);
+    expect(rowA.cells[10].swapApplied).toBe(true);
+    expect(rowA.cells[9].hoverDetail).toContain('Fulano');
+    expect(rowA.cells[9].hoverDetail).toContain('Ciclano');
+    expect(rowA.cells[9].hoverDetail).toContain('T6');
+    expect(rowA.cells[9].hoverDetail).toContain('T7');
+    expect(rowA.cells[9].title).toBe('Troca aceita');
+    expect(rowB.cells[9].swapApplied).toBe(true);
+    expect(rowB.cells[10].swapApplied).toBe(true);
+    expect(rowC.cells[4].swapApplied).toBeFalsy();
+    expect(rowA.cells[0].swapApplied).toBeFalsy();
+    expect(rowC.cells[9].swapApplied).toBeFalsy();
+  });
+
+  it('highlightSwapId grifa só aquele registro, inclusive dia em branco', () => {
+    const a = emp('a', 'Fulano');
+    const b = emp('b', 'Ciclano');
+    const grid = buildScheduleGrid({
+      year: 2026,
+      month: 12,
+      employees: [a, b],
+      assignments: [
+        {
+          id: '1',
+          scheduleMonthId: 'm1',
+          employeeId: 'a',
+          date: '2026-12-13T12:00:00.000Z',
+          shiftCode: 'T6',
+          label: null,
+          source: 'GENERATOR',
+        },
+      ],
+      preAllocations: [],
+      highlightSwapId: 'swap-blank',
+      shiftSwaps: [
+        {
+          id: 'swap-blank',
+          kind: 'PEER',
+          date: '2026-12-13',
+          targetDate: '2026-12-14',
+          requesterDates: ['2026-12-13'],
+          targetDates: ['2026-12-14'],
+          requesterEmployeeId: 'a',
+          requesterName: 'Fulano',
+          requesterShiftCode: 'T6',
+          targetEmployeeId: 'b',
+          targetName: 'Ciclano',
+          targetShiftCode: '',
+          status: 'APPROVED',
+        },
+        {
+          id: 'other',
+          kind: 'PEER',
+          date: '2026-12-01',
+          targetDate: '2026-12-02',
+          requesterDates: ['2026-12-01'],
+          targetDates: ['2026-12-02'],
+          requesterEmployeeId: 'a',
+          requesterName: 'Fulano',
+          requesterShiftCode: 'T7',
+          targetEmployeeId: 'b',
+          targetName: 'Ciclano',
+          targetShiftCode: 'T8',
+          status: 'APPROVED',
+        },
+      ],
+    });
+    const rowA = grid.groups[0].rows.find((r) => r.employeeId === 'a')!;
+    const rowB = grid.groups[0].rows.find((r) => r.employeeId === 'b')!;
+    expect(rowA.cells[12].swapHighlighted).toBe(true);
+    expect(rowA.cells[13].swapHighlighted).toBe(true);
+    expect(rowB.cells[12].swapHighlighted).toBe(true);
+    expect(rowB.cells[13].swapHighlighted).toBe(true);
+    expect(rowA.cells[0].swapApplied).toBeFalsy();
+    expect(rowB.cells[1].swapApplied).toBeFalsy();
+  });
+
+  it('célula em branco de troca aceita mostra o turno recebido', () => {
+    const a = emp('a', 'Castanho');
+    const b = emp('b', 'Vilela');
+    const grid = buildScheduleGrid({
+      year: 2026,
+      month: 12,
+      employees: [a, b],
+      assignments: [
+        {
+          id: '1',
+          scheduleMonthId: 'm1',
+          employeeId: 'a',
+          date: '2026-12-11T12:00:00.000Z',
+          shiftCode: 'T9',
+          label: null,
+          source: 'GENERATOR',
+        },
+      ],
+      preAllocations: [],
+      shiftSwaps: [
+        {
+          id: 'cv',
+          kind: 'PEER',
+          date: '2026-12-13',
+          targetDate: '2026-12-11',
+          requesterDates: ['2026-12-13'],
+          targetDates: ['2026-12-11'],
+          requesterEmployeeId: 'a',
+          requesterName: 'Castanho',
+          requesterShiftCode: 'T7',
+          targetEmployeeId: 'b',
+          targetName: 'Vilela',
+          targetShiftCode: 'T7',
+          status: 'APPROVED',
+        },
+      ],
+    });
+    const rowA = grid.groups[0].rows.find((r) => r.employeeId === 'a')!;
+    const rowB = grid.groups[0].rows.find((r) => r.employeeId === 'b')!;
+    // Castanho pega o 11 do Vilela; Vilela pega o 13 do Castanho.
+    expect(rowA.cells[10].swapApplied).toBe(true);
+    expect(rowA.cells[12].swapApplied).toBe(true);
+    expect(rowB.cells[10].swapApplied).toBe(true);
+    expect(rowB.cells[12].swapApplied).toBe(true);
+    expect(rowB.cells[12].display).toBe('T7');
+    expect(rowB.cells[12].kind).toBe('shift');
+    expect(rowA.cells[10].display).toBe('T9');
+    expect(rowA.cells[12].display).not.toBe('T7');
+  });
+
+  it('célula vazia no dia recebido mostra o turno do colega', () => {
+    const a = emp('a', 'Castanho');
+    const b = emp('b', 'Vilela');
+    const grid = buildScheduleGrid({
+      year: 2026,
+      month: 12,
+      employees: [a, b],
+      assignments: [],
+      preAllocations: [],
+      shiftSwaps: [
+        {
+          id: 'cv-empty',
+          kind: 'PEER',
+          date: '2026-12-13',
+          targetDate: '2026-12-11',
+          requesterDates: ['2026-12-13'],
+          targetDates: ['2026-12-11'],
+          requesterEmployeeId: 'a',
+          requesterName: 'Castanho',
+          requesterShiftCode: 'T7',
+          targetEmployeeId: 'b',
+          targetName: 'Vilela',
+          targetShiftCode: 'T7',
+          status: 'APPROVED',
+        },
+      ],
+    });
+    const rowA = grid.groups[0].rows.find((r) => r.employeeId === 'a')!;
+    const rowB = grid.groups[0].rows.find((r) => r.employeeId === 'b')!;
+    expect(rowA.cells[10].display).toBe('T7');
+    expect(rowB.cells[12].display).toBe('T7');
+    expect(rowA.cells[12].display).not.toBe('T7');
+    expect(rowB.cells[10].display).not.toBe('T7');
   });
 });

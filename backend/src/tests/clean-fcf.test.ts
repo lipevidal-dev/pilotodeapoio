@@ -87,11 +87,11 @@ describe("CleanEngine — FCF", () => {
       },
     });
 
-    const result = generateCleanSchedule(input);
-    const wednesday = result.assignments.find(
-      (a) => a.employeeUuid === "uuid-1" && a.date === "2026-07-01",
+    const result = generateCleanSchedule(input, motorOpts);
+    const wednesdayT6 = result.assignments.find(
+      (a) => a.employeeUuid === "uuid-1" && a.date === "2026-07-01" && a.shiftCode.toUpperCase() === "T6",
     );
-    expect(wednesday).toBeUndefined();
+    expect(wednesdayT6).toBeUndefined();
     expect(
       result.violations.some(
         (v) => v.type === "FCF_SHIFT_NOT_APPLIED" && v.date === "2026-07-01",
@@ -148,5 +148,57 @@ describe("CleanEngine — FCF", () => {
     expect(
       result.assignments.find((a) => a.employeeUuid === "uuid-1" && a.date === "2026-07-23")?.shiftCode,
     ).toBe("T9");
+  });
+
+  it("piloto FCF conta T9 como preferência na onda (além do dia fixo)", () => {
+    const paos = [
+      emp(1, "Luccas FCF"),
+      emp(2, "Vinicius T8"),
+      emp(3, "Helio T6"),
+      emp(4, "Rafael FCF"),
+    ];
+    const preferredShifts = new Map<number, Set<string>>([
+      [1, new Set(["T6"])],
+      [2, new Set(["T8"])],
+      [3, new Set(["T6"])],
+      [4, new Set(["T7"])],
+    ]);
+    const input = baseInput(paos, {
+      preferredShifts,
+      fcfRules: [
+        { employeeUuid: "uuid-1", shiftCode: "T9", weekday: 5 },
+        { employeeUuid: "uuid-4", shiftCode: "T9", weekday: 4 },
+      ],
+    });
+    const result = generateCleanSchedule(input, {
+      ...motorOpts,
+      preferencesOnly: true,
+      allowedShiftCodes: ["T6", "T7", "T8", "T9"],
+      motorParams: {
+        pao_shift_meta_turnos__T6: 8,
+        pao_shift_meta_turnos__T7: 8,
+        pao_shift_meta_turnos__T8: 8,
+        pao_shift_meta_turnos__T9: 8,
+      },
+      enabledRules: {
+        ...motorOpts.enabledRules,
+        coverage_t6: true,
+        coverage_t7: true,
+        coverage_t8: true,
+        coverage_t9: true,
+        t8_t8_nd: true,
+        pao_espacamento_turnos: false,
+      },
+    });
+
+    const luccasT9 = result.assignments.filter(
+      (a) => a.employeeUuid === "uuid-1" && a.shiftCode.toUpperCase() === "T9",
+    );
+    const rafaelT9 = result.assignments.filter(
+      (a) => a.employeeUuid === "uuid-4" && a.shiftCode.toUpperCase() === "T9",
+    );
+    // Além do dia FCF fixo, entram na onda de preferência T9.
+    expect(luccasT9.length).toBeGreaterThan(1);
+    expect(rafaelT9.length).toBeGreaterThan(1);
   });
 });

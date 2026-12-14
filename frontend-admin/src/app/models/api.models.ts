@@ -51,6 +51,7 @@ export interface Employee {
   seniorityNumber?: number;
   seniorityLabel?: string;
   active: boolean;
+  inactiveAt?: string | null;
   birthDate?: string | null;
   noFlightDates?: string[];
   restrictedShiftIds?: string[];
@@ -63,6 +64,8 @@ export interface Employee {
   inInstruction?: boolean;
   instructionStartDate?: string | null;
   instructionEndDate?: string | null;
+  manualScheduleOnly?: boolean;
+  isCmte?: boolean;
   portalLogin?: string | null;
   createdAt?: string;
   updatedAt?: string;
@@ -86,6 +89,7 @@ export interface CreateEmployeePayload {
   birthDate?: string | null;
   seniorityNumber?: number;
   active?: boolean;
+  inactiveAt?: string | null;
   noFlightDates?: string[];
   restrictedShiftIds?: string[];
   preferredShiftIds?: string[];
@@ -94,6 +98,8 @@ export interface CreateEmployeePayload {
   inInstruction?: boolean;
   instructionStartDate?: string | null;
   instructionEndDate?: string | null;
+  manualScheduleOnly?: boolean;
+  isCmte?: boolean;
   portalLogin?: string | null;
   portalPassword?: string | null;
 }
@@ -104,6 +110,7 @@ export interface UpdateEmployeePayload {
   birthDate?: string | null;
   seniorityNumber?: number | null;
   active?: boolean;
+  inactiveAt?: string | null;
   noFlightDates?: string[];
   restrictedShiftIds?: string[];
   preferredShiftIds?: string[];
@@ -112,6 +119,8 @@ export interface UpdateEmployeePayload {
   inInstruction?: boolean;
   instructionStartDate?: string | null;
   instructionEndDate?: string | null;
+  manualScheduleOnly?: boolean;
+  isCmte?: boolean;
   portalLogin?: string | null;
   portalPassword?: string | null;
 }
@@ -364,6 +373,8 @@ export interface ScheduleMonthRecord {
 }
 
 export type ManualAllocationType =
+  | 'ADM'
+  | 'FCF'
   | 'T1'
   | 'T2'
   | 'T3'
@@ -381,9 +392,11 @@ export type ManualAllocationType =
   | 'FANI'
   | 'VOO'
   | 'CURSO'
+  | 'CURSO_ONLINE'
   | 'SIMULADOR'
   | 'CMA'
   | 'OUTRO'
+  | 'REUNIAO_ASSUNTOS'
   | 'CLEAR';
 
 export interface ManualEditConflict {
@@ -443,6 +456,7 @@ export interface PreAllocationRow {
   date: string;
   label: string;
   notes?: string | null;
+  countsAsShift?: boolean;
   startTime?: string | null;
   endTime?: string | null;
   employee?: Employee;
@@ -507,6 +521,10 @@ export interface Vacation {
   endDate: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   notes: string | null;
+  thirteenthAdvanceRequested: boolean;
+  thirteenthAdvanceStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
+  sellTenDaysRequested: boolean;
+  sellTenDaysStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
   employee?: Employee;
 }
 
@@ -723,6 +741,7 @@ export type PortalRequestType =
   | 'CURSO'
   | 'CMA'
   | 'OUTRO'
+  | 'REUNIAO_ASSUNTOS'
   | 'FOLGA'
   | 'FS'
   | 'FA'
@@ -766,7 +785,7 @@ export interface RegisteredApaoPortalFolga {
   year: number;
   month: number;
   date: string;
-  type: Exclude<PortalRequestType, 'FP' | 'VOO' | 'SIMULADOR' | 'CURSO' | 'CMA' | 'OUTRO' | 'FERIAS' | 'TURNO'>;
+  type: Exclude<PortalRequestType, 'FP' | 'VOO' | 'SIMULADOR' | 'CURSO' | 'CMA' | 'OUTRO' | 'REUNIAO_ASSUNTOS' | 'FERIAS' | 'TURNO'>;
   notes?: string | null;
   source: 'pre_allocation';
 }

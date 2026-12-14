@@ -1,3 +1,14 @@
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+:host:has(.schedule-cell-wrap--hover) {
+  z-index: 40;
+}
+
 .schedule-cell-wrap {
   position: relative;
   display: flex;
@@ -7,12 +18,22 @@
   height: 100%;
 }
 
+/* A marcação de férias ocupa a célula inteira; preserva o ponteiro da escala. */
+.schedule-cell-wrap:has(.cell-ferias) {
+  cursor: url('/assets/cursors/gol-pointer.png') 3 2, pointer;
+}
+
+/* Sobe acima da coluna sticky de nomes (z-index 2–5 na grade). */
+.schedule-cell-wrap--hover {
+  z-index: 40;
+}
+
 .schedule-cell-hover {
   position: absolute;
   bottom: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 20;
+  z-index: 41;
   min-width: 5.5rem;
   max-width: 14rem;
   padding: 0.35rem 0.5rem;
@@ -35,6 +56,7 @@
 }
 
 .schedule-cell {
+  width: 100%;
   min-width: 2.1rem;
   height: 2rem;
   display: flex;
@@ -111,9 +133,9 @@
 }
 
 .cell-fp {
-  background: #e9d5ff;
-  color: #6b21a8;
-  border-color: #c4b5fd;
+  background: #fecaca;
+  color: #991b1b;
+  border-color: #fca5a5;
 }
 
 .cell-fp-weekend,
@@ -124,10 +146,25 @@
 }
 
 .cell-ferias {
+  /* Férias aprovadas: mesmo azul usado pelos turnos na escala. */
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+/* Solicitação pendente mantém a tonalidade atual até a decisão do administrador. */
+.cell-ferias.cell-pending {
   background: #e0f2fe;
   color: #0369a1;
-  border-color: #7dd3fc;
+  border-color: #7dd3fc !important;
 }
+
+/* Paleta azul: cada colaborador em férias recebe uma variação no mesmo mês. */
+.cell-ferias-0 { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
+.cell-ferias-1 { background: #bfdbfe; color: #1e40af; border-color: #60a5fa; }
+.cell-ferias-2 { background: #c7d2fe; color: #3730a3; border-color: #818cf8; }
+.cell-ferias-3 { background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; }
+.cell-ferias-4 { background: #bae6fd; color: #075985; border-color: #38bdf8; }
 
 .cell-voo {
   background: #f15a22;
@@ -141,11 +178,8 @@
   border-color: #1f2937;
 }
 
-.cell-curso {
-  background: #fef08a;
-  color: #854d0e;
-  border-color: #fde047;
-}
+.cell-curso { background: #fde68a; color: #92400e; border-color: #f59e0b; }
+.cell-curso-online { background: #a7f3d0; color: #065f46; border-color: #34d399; }
 
 .cell-cma {
   background: #1e3a8a;
@@ -164,4 +198,215 @@
   background: #78350f;
   color: #fef3c7;
   border-color: #92400e;
+}
+
+.cell-reuniao-assuntos {
+  background: #e9d5ff;
+  color: #6b21a8;
+  border-color: #c084fc;
+}
+
+.schedule-cell-wrap--pending {
+  animation: pending-glow-pulse 2.2s ease-in-out infinite;
+  border-radius: 4px;
+  z-index: 1;
+}
+
+@keyframes pending-glow-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 4px rgba(251, 191, 36, 0.4),
+      0 0 12px rgba(251, 191, 36, 0.15);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow:
+      0 0 10px rgba(251, 191, 36, 0.85),
+      0 0 22px rgba(251, 191, 36, 0.4);
+    transform: scale(1.05);
+  }
+}
+
+.cell-pending {
+  border: 1px solid rgba(251, 191, 36, 0.7) !important;
+}
+
+.schedule-cell-wrap--swap {
+  animation: swap-glow-pulse 1.8s ease-in-out infinite;
+  border-radius: 4px;
+  z-index: 2;
+  position: relative;
+  --swap-glow: 220, 38, 38;
+  --swap-glow-soft: 239, 68, 68;
+  --swap-border: 220, 38, 38;
+  --swap-inset: 254, 202, 202;
+  --swap-sparkle: 254, 202, 202;
+}
+
+.schedule-cell-wrap--swap-0 {
+  --swap-glow: 220, 38, 38;
+  --swap-glow-soft: 239, 68, 68;
+  --swap-border: 220, 38, 38;
+  --swap-inset: 254, 202, 202;
+  --swap-sparkle: 254, 202, 202;
+}
+
+.schedule-cell-wrap--swap-1 {
+  --swap-glow: 37, 99, 235;
+  --swap-glow-soft: 59, 130, 246;
+  --swap-border: 37, 99, 235;
+  --swap-inset: 191, 219, 254;
+  --swap-sparkle: 191, 219, 254;
+}
+
+.schedule-cell-wrap--swap-2 {
+  --swap-glow: 5, 150, 105;
+  --swap-glow-soft: 16, 185, 129;
+  --swap-border: 5, 150, 105;
+  --swap-inset: 167, 243, 208;
+  --swap-sparkle: 167, 243, 208;
+}
+
+.schedule-cell-wrap--swap-3 {
+  --swap-glow: 124, 58, 237;
+  --swap-glow-soft: 139, 92, 246;
+  --swap-border: 124, 58, 237;
+  --swap-inset: 221, 214, 254;
+  --swap-sparkle: 221, 214, 254;
+}
+
+.schedule-cell-wrap--swap-4 {
+  --swap-glow: 234, 88, 12;
+  --swap-glow-soft: 249, 115, 22;
+  --swap-border: 234, 88, 12;
+  --swap-inset: 254, 215, 170;
+  --swap-sparkle: 254, 215, 170;
+}
+
+.schedule-cell-wrap--swap-5 {
+  --swap-glow: 8, 145, 178;
+  --swap-glow-soft: 6, 182, 212;
+  --swap-border: 8, 145, 178;
+  --swap-inset: 165, 243, 252;
+  --swap-sparkle: 165, 243, 252;
+}
+
+.schedule-cell-wrap--swap-6 {
+  --swap-glow: 190, 24, 93;
+  --swap-glow-soft: 236, 72, 153;
+  --swap-border: 190, 24, 93;
+  --swap-inset: 251, 207, 232;
+  --swap-sparkle: 251, 207, 232;
+}
+
+.schedule-cell-wrap--swap-7 {
+  --swap-glow: 161, 98, 7;
+  --swap-glow-soft: 202, 138, 4;
+  --swap-border: 161, 98, 7;
+  --swap-inset: 253, 230, 138;
+  --swap-sparkle: 253, 230, 138;
+}
+
+.schedule-cell-wrap--swap-pick-own .schedule-cell {
+  border: 2px solid #dc2626 !important;
+  box-shadow: none;
+}
+
+.schedule-cell-wrap--swap-pick-peer .schedule-cell {
+  border: 2px solid #7f1d1d !important;
+  box-shadow: none;
+}
+
+.schedule-cell-wrap--swap-highlight .schedule-cell {
+  border: 2px solid #dc2626 !important;
+  box-shadow: inset 0 0 0 1px rgba(254, 202, 202, 0.5);
+}
+
+/* Canto inferior direito: turno já trocado e aprovado (bem discreto). */
+.schedule-cell-wrap--swap-applied {
+  position: relative;
+}
+
+.swap-applied-tip {
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  z-index: 2;
+  border-style: solid;
+  border-width: 0 0 4px 4px;
+  border-color: transparent transparent rgba(220, 38, 38, 0.35) transparent;
+}
+
+.schedule-cell-wrap--swap .schedule-cell {
+  border: 1px solid rgba(var(--swap-border), 0.75) !important;
+  box-shadow: inset 0 0 0 1px rgba(var(--swap-inset), 0.35);
+}
+
+@keyframes swap-glow-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 4px rgba(var(--swap-glow), 0.45),
+      0 0 10px rgba(var(--swap-glow), 0.18);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow:
+      0 0 10px rgba(var(--swap-glow), 0.9),
+      0 0 20px rgba(var(--swap-glow-soft), 0.45);
+    transform: scale(1.04);
+  }
+}
+
+.swap-sparkles {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+
+.swap-sparkle {
+  position: absolute;
+  font-size: 0.45rem;
+  line-height: 1;
+  color: rgba(var(--swap-sparkle), 0.95);
+  text-shadow: 0 0 4px rgba(var(--swap-glow), 0.55);
+  animation: swap-sparkle-twinkle 2.4s ease-in-out infinite;
+}
+
+.swap-sparkle--1 {
+  top: 1px;
+  right: 2px;
+}
+
+.swap-sparkle--2 {
+  bottom: 1px;
+  left: 2px;
+  animation-delay: 0.7s;
+  font-size: 0.38rem;
+  color: rgba(var(--swap-sparkle), 0.85);
+}
+
+.swap-sparkle--3 {
+  top: 2px;
+  left: 3px;
+  animation-delay: 1.3s;
+  font-size: 0.34rem;
+  opacity: 0.8;
+}
+
+@keyframes swap-sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
 }

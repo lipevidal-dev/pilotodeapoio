@@ -2,8 +2,6 @@
 
 <p class="page-subtitle">Períodos de férias bloqueiam alocação no motor de geração</p>
 
-
-
 <p-card styleClass="gol-card-accent">
 
   <div class="filter-bar">
@@ -14,78 +12,111 @@
     />
   </div>
 
-  <div class="toolbar-row">
+  <div class="toolbar-row vacation-calendar-toolbar">
     <span class="toolbar-hint">
       <i class="pi pi-calendar"></i>
-      {{ filteredRows().length }} de {{ rows().length }} registros
+      {{ calendarItems().length }} período(s) visível(is)
     </span>
     <div class="toolbar-actions">
-      <p-button
-        label="Excluir selecionados"
-        icon="pi pi-trash"
-        severity="danger"
-        [outlined]="true"
-        [disabled]="selectedRows.length === 0"
-        [loading]="deletingBatch()"
-        (onClick)="confirmDeleteSelected()"
-      />
+      <div class="calendar-view-toggle">
+        <button type="button" [class.active]="viewMode() === 'month'" (click)="setView('month')"><i class="pi pi-calendar"></i> Mês</button>
+        <button type="button" [class.active]="viewMode() === 'year'" (click)="setView('year')"><i class="pi pi-th-large"></i> Ano</button>
+      </div>
       <p-button label="Nova férias" icon="pi pi-plus" styleClass="btn-gol-primary" (onClick)="openNew()" />
     </div>
   </div>
 
-  <p-table
-    [value]="filteredRows()"
-    [(selection)]="selectedRows"
-    dataKey="id"
-    [loading]="loading()"
-    styleClass="gol-table p-datatable-sm"
-    [paginator]="filteredRows().length > 15"
-    [rows]="15"
-  >
-    <ng-template pTemplate="colgroup">
-      <colgroup>
-        <col />
-        <col />
-        <col />
-        <col />
-        <col style="width: 3rem" />
-        <col style="width: 3rem" />
-      </colgroup>
-    </ng-template>
-    <ng-template pTemplate="header">
-      <tr>
-        <th>Funcionário</th>
-        <th>Início</th>
-        <th>Fim</th>
-        <th>Observação</th>
-        <th class="col-selection"><p-tableHeaderCheckbox /></th>
-        <th class="col-actions"></th>
-      </tr>
-    </ng-template>
-
-    <ng-template pTemplate="body" let-row>
-      <tr>
-        <td>{{ row.employee?.name ?? row.employeeId }}</td>
-        <td>{{ formatDate(row.startDate) }}</td>
-        <td>{{ formatDate(row.endDate) }}</td>
-        <td>{{ row.notes ?? '—' }}</td>
-        <td class="col-selection"><p-tableCheckbox [value]="row" /></td>
-        <td class="col-actions">
-          <p-button icon="pi pi-pencil" severity="secondary" [text]="true" (onClick)="openEdit(row)" />
-          <p-button icon="pi pi-trash" severity="danger" [text]="true" (onClick)="confirmDelete(row)" />
-        </td>
-      </tr>
-    </ng-template>
-
-    <ng-template pTemplate="emptymessage">
-
-      <tr><td colspan="6">Nenhuma férias cadastrada.</td></tr>
-
-    </ng-template>
-
-  </p-table>
+  @if (viewMode() === 'month') {
+    <section class="vacation-month-view calendar-stage" [class.is-loading]="loading()">
+      <header class="calendar-navigation">
+        <button type="button" aria-label="Mês anterior" (click)="changeMonth(-1)"><i class="pi pi-chevron-left"></i></button>
+        <div><strong>{{ monthLabel() }}</strong><span>{{ viewYear() }}</span></div>
+        <button type="button" aria-label="Próximo mês" (click)="changeMonth(1)"><i class="pi pi-chevron-right"></i></button>
+      </header>
+      <div class="calendar-legend"><span class="approved"></span> Aprovadas <span class="pending"></span> Solicitações pendentes</div>
+      <div class="month-weekdays">@for (day of weekDays; track day) { <span>{{ day }}</span> }</div>
+      <div class="month-days">
+        @for (day of monthDays(); track $index) {
+          <div class="month-day" [class.empty]="!day">
+            @if (day) {
+              <span class="day-number">{{ day }}</span>
+              <div class="day-events">
+                @for (item of itemsForDay(day); track item.id) {
+                  <button type="button" class="vacation-event" [class.pending]="item.status === 'PENDING'" (click)="openDetail(item)">
+                    <span>{{ item.employeeName }}</span>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </section>
+  } @else {
+    <section class="vacation-year-view calendar-stage">
+      <header class="calendar-navigation">
+        <button type="button" aria-label="Ano anterior" (click)="viewYear.set(viewYear() - 1)"><i class="pi pi-chevron-left"></i></button>
+        <div><strong>Calendário anual</strong><span>{{ viewYear() }}</span></div>
+        <button type="button" aria-label="Próximo ano" (click)="viewYear.set(viewYear() + 1)"><i class="pi pi-chevron-right"></i></button>
+      </header>
+      <div class="year-month-grid">
+        @for (name of monthNames; track name; let month = $index) {
+          <article class="year-month" (click)="openAnnualMonth(month + 1)">
+            <h3>{{ name }}</h3>
+            <p>{{ itemsForMonth(month + 1).length }} período(s)</p>
+            <div class="year-month-bars"><span *ngFor="let item of itemsForMonth(month + 1)" [class.pending]="item.status === 'PENDING'"></span></div>
+          </article>
+        }
+      </div>
+    </section>
+  }
 
 </p-card>
+
+<p-dialog [visible]="annualMonthPopup() !== null" (visibleChange)="!$event && annualMonthPopup.set(null)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{ width: 'min(760px, 94vw)' }" styleClass="annual-vacation-dialog" header="Visão do mês">
+  @if (annualMonthPopup(); as annualMonth) {
+    <section class="annual-month-detail">
+      <header><div><span>Férias e solicitações</span><h2>{{ monthNames[annualMonth - 1] }} de {{ viewYear() }}</h2></div><button type="button" (click)="viewMonth.set(annualMonth); setView('month'); annualMonthPopup.set(null)">Abrir calendário mensal <i class="pi pi-arrow-right"></i></button></header>
+      <div class="annual-mini-weekdays">@for (day of weekDays; track day) { <span>{{ day.slice(0, 1) }}</span> }</div>
+      <div class="annual-mini-calendar">
+        @for (day of monthDays(viewYear(), annualMonth); track $index) {
+          <span [class.has-event]="day && itemsForDay(day, viewYear(), annualMonth).length" [class.pending]="hasPendingForDay(day, viewYear(), annualMonth)">{{ day ?? '' }}</span>
+        }
+      </div>
+      <div class="annual-month-records">
+        @for (item of itemsForMonth(annualMonth); track item.id) {
+          <button type="button" class="annual-record" [class.pending]="item.status === 'PENDING'" (click)="openDetail(item)">
+            <span class="annual-record-name">{{ item.employeeName }}</span>
+            <span class="annual-record-period">{{ formatDate(item.startDate) }} – {{ formatDate(item.endDate) }} · {{ vacationDays(item) }} dia(s)</span>
+            <span class="annual-record-meta"><b>{{ item.status === 'PENDING' ? 'Em análise' : 'Aprovada' }}</b> · Venda: {{ detailStatus(item, item.sellTenDaysRequested, item.sellTenDaysStatus) }} · 13º: {{ detailStatus(item, item.thirteenthAdvanceRequested, item.thirteenthAdvanceStatus) }}</span>
+          </button>
+        } @empty { <div class="annual-empty"><i class="pi pi-calendar"></i> Não há férias nem solicitações neste mês.</div> }
+      </div>
+    </section>
+  }
+</p-dialog>
+
+<p-dialog [visible]="!!detailItem()" (visibleChange)="!$event && detailItem.set(null)" [modal]="true" [draggable]="false" [style]="{ width: 'min(440px, 94vw)' }" styleClass="vacation-detail-dialog" header="Detalhes das férias">
+  @if (detailItem(); as item) {
+    <div class="vacation-detail">
+      <div class="detail-heading"><span class="detail-avatar">{{ item.employeeName.slice(0, 1) }}</span><div><strong>{{ item.employeeName }}</strong><span [class.pending]="item.status === 'PENDING'">{{ item.status === 'PENDING' ? 'Solicitação em análise' : 'Férias aprovadas' }}</span></div></div>
+      <div class="detail-period"><i class="pi pi-calendar"></i> {{ formatDate(item.startDate) }} até {{ formatDate(item.endDate) }}</div>
+      <div class="detail-extras"><div><span>Venda de 10 dias</span><strong>{{ detailStatus(item, item.sellTenDaysRequested, item.sellTenDaysStatus) }}</strong></div><div><span>Adiantamento do 13º</span><strong>{{ detailStatus(item, item.thirteenthAdvanceRequested, item.thirteenthAdvanceStatus) }}</strong></div></div>
+      @if (item.notes) { <p class="detail-notes">{{ item.notes }}</p> }
+    </div>
+  }
+  <ng-template pTemplate="footer">
+    @if (detailItem(); as item) {
+      @if (item.status === 'PENDING') {
+        <p-button label="Recusar" icon="pi pi-times" severity="danger" [outlined]="true" [loading]="decisionLoading()" (onClick)="rejectPending(item)" />
+        <p-button label="Aprovar" icon="pi pi-check" styleClass="btn-gol-primary" [loading]="decisionLoading()" (onClick)="approvePending(item)" />
+      } @else if (item.vacation) {
+        <p-button label="Excluir" icon="pi pi-trash" severity="danger" [text]="true" (onClick)="confirmDelete(item.vacation)" />
+        <p-button label="Editar" icon="pi pi-pencil" severity="secondary" [outlined]="true" (onClick)="openEdit(item.vacation)" />
+      }
+    }
+  </ng-template>
+</p-dialog>
 
 
 

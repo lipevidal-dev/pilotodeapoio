@@ -7,3 +7,56 @@ body {
   height: 100%;
   margin: 0;
 }
+
+body.escala-print-mode {
+  app-admin-layout .sidebar,
+  app-admin-layout .topbar,
+  app-admin-layout .mobile-nav,
+  app-schedule .page-title,
+  app-schedule .page-subtitle,
+  app-employee-layout .sidebar,
+  app-employee-layout .topbar,
+  app-employee-layout .mobile-header,
+  app-employee-layout .mobile-tabbar,
+  app-portal-schedule .portal-schedule-bar,
+  app-portal-schedule .portal-schedule-head,
+  app-portal-schedule .unpublished-banner,
+  app-portal-schedule .legend--mobile,
+  app-portal-schedule .grid-legend,
+  app-portal-schedule .summary-toolbar,
+  app-portal-schedule .mobile-selection-bar {
+    display: none !important;
+  }
+
+  app-admin-layout .main-content,
+  app-employee-layout .content,
+  app-employee-layout .content-inner {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+
+  #escala-print-root {
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  #escala-print-root .escala-toolbar__nav,
+  #escala-print-root .escala-toolbar__actions,
+  #escala-print-root .escala-view-tabs,
+  #escala-print-root .portal-schedule-bar,
+  #escala-print-root .portal-schedule-head,
+  #escala-print-root .escala-alert,
+  #escala-print-root .generation-blocked-panel {
+    display: none !important;
+  }
+
+  #escala-print-root .schedule-grid-wrap {
+    border: none !important;
+    overflow: visible !important;
+  }
+
+  #escala-print-root .schedule-grid-scroller {
+    overflow: visible !important;
+  }
+}

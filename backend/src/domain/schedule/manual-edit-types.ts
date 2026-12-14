@@ -1,4 +1,6 @@
 export type ManualAllocationType =
+  | "ADM"
+  | "FCF"
   | "T1"
   | "T2"
   | "T3"
@@ -11,12 +13,16 @@ export type ManualAllocationType =
   | "ND"
   | "FOLGA"
   | "FS"
+  | "FA"
   | "FP"
+  | "FANI"
   | "VOO"
   | "CURSO"
+  | "CURSO_ONLINE"
   | "SIMULADOR"
   | "CMA"
   | "OUTRO"
+  | "REUNIAO_ASSUNTOS"
   | "CLEAR";
 
 export type ManualEditMode = "set" | "clear" | "move";
@@ -36,6 +42,8 @@ export interface ManualEditCellPayload extends ManualEditCellRef {
   type: ManualAllocationType;
   mode: "set" | "clear";
   force?: boolean;
+  notes?: string;
+  countsAsShift?: boolean;
 }
 
 export interface ManualEditRangePayload {
@@ -45,6 +53,8 @@ export interface ManualEditRangePayload {
   type: ManualAllocationType;
   mode: "set" | "clear";
   force?: boolean;
+  notes?: string;
+  countsAsShift?: boolean;
 }
 
 export interface ManualEditMovePayload {
@@ -55,6 +65,8 @@ export interface ManualEditMovePayload {
 }
 
 export const SHIFT_ALLOCATION_TYPES = new Set<ManualAllocationType>([
+  "ADM",
+  "FCF",
   "T1",
   "T2",
   "T3",
@@ -69,11 +81,15 @@ export const PREALLOC_ALLOCATION_TYPES = new Set<ManualAllocationType>([
   "ND",
   "FOLGA",
   "FS",
+  "FA",
   "FP",
+  "FANI",
   "CURSO",
+  "CURSO_ONLINE",
   "SIMULADOR",
   "CMA",
   "OUTRO",
+  "REUNIAO_ASSUNTOS",
 ]);
 
 export function manualTypeToPreallocLabel(type: ManualAllocationType): string | null {
@@ -84,16 +100,24 @@ export function manualTypeToPreallocLabel(type: ManualAllocationType): string | 
       return "FOLGA";
     case "FS":
       return "FOLGA SOCIAL";
+    case "FA":
+      return "FOLGA AGRUPADA";
     case "FP":
       return "FOLGA PEDIDA";
+    case "FANI":
+      return "FOLGA ANIVERSÁRIO";
     case "CURSO":
       return "CURSO";
+    case "CURSO_ONLINE":
+      return "CURSO ONLINE";
     case "SIMULADOR":
       return "SIMULADOR";
     case "CMA":
       return "CMA";
     case "OUTRO":
       return "OUTRO";
+    case "REUNIAO_ASSUNTOS":
+      return "REUNIÃO DE ASSUNTOS";
     case "VOO":
       return "VOO";
     default:

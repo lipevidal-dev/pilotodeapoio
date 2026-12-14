@@ -3,6 +3,7 @@ import {
   classifyAuditViolation,
   computeCoverageGapsByDay,
   computeCoveragePercents,
+  computeCoverageSurplusByDay,
   computeEmployeeStatus,
   computeGridAuditTotals,
   enrichGridAudit,
@@ -121,6 +122,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -157,6 +159,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -190,6 +193,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -226,6 +230,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -263,6 +268,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -300,6 +306,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -337,6 +344,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -371,7 +379,8 @@ describe('operational-audit.util', () => {
           simuladores: 0,
           cursos: 0,
           cma: 0,
-          outros: 0,
+          cursosComoTurno: 0,
+        outros: 0,
         },
         'PAO',
         30,
@@ -421,6 +430,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'APAO',
@@ -462,6 +472,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'APAO',
@@ -502,6 +513,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'APAO',
@@ -571,6 +583,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -608,6 +621,7 @@ describe('operational-audit.util', () => {
         simuladores: 0,
         cursos: 0,
         cma: 0,
+        cursosComoTurno: 0,
         outros: 0,
       },
       'PAO',
@@ -781,6 +795,152 @@ describe('operational-audit.util', () => {
       },
     ], new Set(['p1']));
     expect(pct.t6).toBe(7);
+  });
+
+  it('TI7 fora do período de instrução conta na cobertura T7', () => {
+    const emp: Employee = {
+      id: 'p1',
+      name: 'Gabriel',
+      type: 'PAO',
+      roleId: 'r1',
+      cargoCode: 'PAO',
+      cargoName: 'PAO',
+      active: true,
+      instructionStartDate: '2026-07-01',
+      instructionEndDate: '2026-07-19',
+    };
+    const gaps = computeCoverageGapsByDay(
+      31,
+      [
+        {
+          id: '1',
+          scheduleMonthId: 'm',
+          employeeId: 'p1',
+          date: '2026-07-20T12:00:00.000Z',
+          shiftCode: 'TI7',
+          label: null,
+          source: 'generated',
+          employee: emp,
+        },
+      ],
+      new Set(['p1']),
+      [emp],
+    );
+    expect(gaps[20]).toBeUndefined();
+  });
+
+  it('TI7 dentro do período de instrução não conta na cobertura T7', () => {
+    const emp: Employee = {
+      id: 'p1',
+      name: 'Gabriel',
+      type: 'PAO',
+      roleId: 'r1',
+      cargoCode: 'PAO',
+      cargoName: 'PAO',
+      active: true,
+      instructionStartDate: '2026-07-01',
+      instructionEndDate: '2026-07-31',
+    };
+    const gaps = computeCoverageGapsByDay(
+      31,
+      [
+        {
+          id: '1',
+          scheduleMonthId: 'm',
+          employeeId: 'p1',
+          date: '2026-07-20T12:00:00.000Z',
+          shiftCode: 'TI7',
+          label: null,
+          source: 'generated',
+          employee: emp,
+        },
+      ],
+      new Set(['p1']),
+      [emp],
+    );
+    expect(gaps[20]).toEqual(['T6', 'T7', 'T8']);
+  });
+
+  it('dois PAO no mesmo T6 geram sobrecobertura amarela; instrução não conta', () => {
+    const p1: Employee = {
+      id: 'p1',
+      name: 'PAO 1',
+      type: 'PAO',
+      roleId: 'r1',
+      cargoCode: 'PAO',
+      cargoName: 'PAO',
+      active: true,
+    };
+    const p2: Employee = {
+      id: 'p2',
+      name: 'PAO 2',
+      type: 'PAO',
+      roleId: 'r1',
+      cargoCode: 'PAO',
+      cargoName: 'PAO',
+      active: true,
+    };
+    const p3: Employee = {
+      id: 'p3',
+      name: 'PAO instrução',
+      type: 'PAO',
+      roleId: 'r1',
+      cargoCode: 'PAO',
+      cargoName: 'PAO',
+      active: true,
+      instructionStartDate: '2026-06-01',
+      instructionEndDate: '2026-06-30',
+    };
+    const surplus = computeCoverageSurplusByDay(
+      3,
+      [
+        {
+          id: '1',
+          scheduleMonthId: 'm',
+          employeeId: 'p1',
+          date: '2026-06-01T00:00:00.000Z',
+          shiftCode: 'T6',
+          label: null,
+          source: 'generated',
+          employee: p1,
+        },
+        {
+          id: '2',
+          scheduleMonthId: 'm',
+          employeeId: 'p2',
+          date: '2026-06-01T00:00:00.000Z',
+          shiftCode: 'T6',
+          label: null,
+          source: 'generated',
+          employee: p2,
+        },
+        {
+          id: '3',
+          scheduleMonthId: 'm',
+          employeeId: 'p3',
+          date: '2026-06-01T00:00:00.000Z',
+          shiftCode: 'TI6',
+          label: null,
+          source: 'generated',
+          employee: p3,
+        },
+        {
+          id: '4',
+          scheduleMonthId: 'm',
+          employeeId: 'p1',
+          date: '2026-06-02T00:00:00.000Z',
+          shiftCode: 'T6',
+          label: null,
+          source: 'generated',
+          employee: p1,
+        },
+      ],
+      new Set(['p1', 'p2', 'p3']),
+      [p1, p2, p3],
+    );
+    expect(surplus[1]).toEqual(['T6']);
+    expect(surplus[2]).toBeUndefined();
+    expect(surplus[3]).toBeUndefined();
   });
 
   it('turnos tooltip detalha T6/T7/T8', () => {

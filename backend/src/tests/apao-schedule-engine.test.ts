@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { apaoScheduleEngine } from "../domain/schedule/apao-schedule-engine.js";
-import { GenerationWorkspace } from "../domain/schedule/generation-workspace.js";
+import { apaoScheduleEngine } from "../domain/schedule/_legacy/apao-schedule-engine.js";
+import { GenerationWorkspace } from "../domain/schedule/_legacy/generation-workspace.js";
 import { realisticGenerationInput } from "./realistic-fixtures.js";
 
 describe("Motor APAO dedicado", () => {

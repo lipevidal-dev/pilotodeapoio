@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>PCoordenador — Documentação de Arquitetura</title>
+<style>
+  @page { size: A4; margin: 2.2cm 2cm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Times New Roman", Georgia, serif;
+    font-size: 12pt;
+    line-height: 1.5;
+    color: #111;
+    margin: 0;
+  }
+  .cover {
+    height: 24cm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: center;
+    page-break-after: always;
+  }
+  .cover .top { margin-top: 3cm; }
+  .cover h1 { font-size: 20pt; letter-spacing: 1px; margin: 0 0 0.6cm; }
+  .cover h2 { font-size: 13pt; font-weight: bold; margin: 0; }
+  .cover .subtitle { font-size: 12pt; margin-top: 0.8cm; }
+  .cover .bottom { margin-bottom: 1.5cm; font-size: 12pt; }
+  h2.sec { font-size: 13pt; text-transform: uppercase; margin: 1.2em 0 0.5em; page-break-after: avoid; }
+  h3 { font-size: 12pt; margin: 1em 0 0.4em; page-break-after: avoid; }
+  p { text-align: justify; margin: 0.4em 0; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 0.6em 0;
+    font-size: 11pt;
+    page-break-inside: avoid;
+  }
+  th, td { border: 1px solid #444; padding: 4px 8px; vertical-align: top; text-align: left; }
+  th { background: #efefef; }
+  ul { margin: 0.4em 0 0.6em 1.2em; padding: 0; }
+  li { margin: 0.15em 0; text-align: justify; }
+  pre {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 9.5pt;
+    background: #f5f5f5;
+    border: 1px solid #ccc;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+    page-break-inside: avoid;
+  }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 10pt; }
+  .page-break { page-break-before: always; }
+  .toc td { border: none; padding: 2px 4px; }
+  .toc table { border: none; }
+  .ident th { width: 34%; }
+</style>
+</head>
+<body>
+
+<!-- CAPA -->
+<div class="cover">
+  <div class="top">
+    <h1>PCOORDENADOR</h1>
+    <h2>SISTEMA DE ESCALA DE PILOTOS DE APOIO (PAO/APAO)</h2>
+    <div class="subtitle">
+      DOCUMENTAÇÃO DE ARQUITETURA, INFRAESTRUTURA<br>
+      E OPERAÇÃO DE PRODUÇÃO
+    </div>
+    <div class="subtitle">Sistema web em produção — as-built</div>
+  </div>
+  <div class="bottom">
+    Manaus – AM<br>2026
+  </div>
+</div>
+
+<!-- IDENTIFICAÇÃO -->
+<h2 class="sec">Identificação do documento</h2>
+<table class="ident">
+  <tr><th>Projeto</th><td>PCoordenador — Escala Piloto de Apoio v2</td></tr>
+  <tr><th>Diretório principal</th><td>C:\Users\Felipe Vidal\Desktop\AI\escala\pilotodeapoiov2</td></tr>
+  <tr><th>Domínio em produção</th><td>https://www.pcoordenador.com.br</td></tr>
+  <tr><th>Versão do documento</th><td>1.0</td></tr>
+  <tr><th>Data de referência</th><td>17 de julho de 2026</td></tr>
+  <tr><th>Arquitetura</th><td>Admin Web (SPA), Backend (API REST), Banco de Dados relacional, Motor de geração de escala</td></tr>
+  <tr><th>Tecnologias principais</th><td>Angular 19, PrimeNG, Node.js 22, Fastify 5, Prisma 6, PostgreSQL 16, Docker, Nginx</td></tr>
+  <tr><th>Situação</th><td>Sistema em produção e uso operacional</td></tr>
+  <tr><th>Finalidade</th><td>Documento mestre de consulta para manutenção, evolução, migração de hospedagem e integração com infraestrutura corporativa</td></tr>
+</table>
+
+<!-- SUMÁRIO -->
+<div class="page-break"></div>
+<h2 class="sec">Sumário</h2>
+<div class="toc">
+<table>
+  <tr><td>1</td><td>INTRODUÇÃO</td></tr>
+  <tr><td>2</td><td>OBJETIVOS</td></tr>
+  <tr><td>3</td><td>ESCOPO FUNCIONAL</td></tr>
+  <tr><td>4</td><td>ARQUITETURA GERAL</td></tr>
+  <tr><td>5</td><td>ORGANIZAÇÃO DE DIRETÓRIOS</td></tr>
+  <tr><td>6</td><td>AMBIENTE DOCKER</td></tr>
+  <tr><td>7</td><td>PROXY REVERSO E NGINX</td></tr>
+  <tr><td>8</td><td>APLICAÇÃO ADMINISTRATIVA (FRONTEND)</td></tr>
+  <tr><td>9</td><td>BACKEND</td></tr>
+  <tr><td>10</td><td>BANCO DE DADOS E PRISMA</td></tr>
+  <tr><td>11</td><td>MOTOR DE GERAÇÃO DE ESCALA</td></tr>
+  <tr><td>12</td><td>SEGURANÇA</td></tr>
+  <tr><td>13</td><td>CONFIGURAÇÃO E VARIÁVEIS DE AMBIENTE</td></tr>
+  <tr><td>14</td><td>FLUXO DE DESENVOLVIMENTO E DEPLOY</td></tr>
+  <tr><td>15</td><td>PADRÕES DE QUALIDADE E TESTES</td></tr>
+  <tr><td>16</td><td>OPERAÇÃO, MONITORAMENTO E BACKUP</td></tr>
+  <tr><td>17</td><td>MIGRAÇÃO PARA DOMÍNIO CORPORATIVO</td></tr>
+  <tr><td>18</td><td>ROADMAP DE EVOLUÇÃO</td></tr>
+  <tr><td>19</td><td>CONCLUSÃO</td></tr>
+  <tr><td></td><td>APÊNDICES</td></tr>
+</table>
+</div>
+
+<!-- 1 -->
+<div class="page-break"></div>
+<h2 class="sec">1 Introdução</h2>
+<p>O PCoordenador é um sistema web de gestão de escala operacional de Pilotos de Apoio (PAO) e Auxiliares (APAO), desenvolvido como reescrita profissional de uma versão anterior em Streamlit. O sistema encontra-se <strong>em produção</strong> no domínio <code>www.pcoordenador.com.br</code>, sendo utilizado pela coordenação para geração, edição e publicação da escala mensal, e pelos colaboradores para consulta e solicitações.</p>
+<p>Este documento consolida, em formato as-built, as decisões de arquitetura, infraestrutura, organização de código, segurança e operação do sistema. Sua função é servir como documento mestre para manutenção, evolução, auditoria técnica e eventual migração de hospedagem ou domínio.</p>
+
+<h2 class="sec">2 Objetivos</h2>
+<h3>2.1 Objetivo geral</h3>
+<p>Documentar a base técnica do PCoordenador conforme implementada em produção, permitindo que qualquer profissional de TI compreenda, opere, evolua ou migre o sistema com segurança.</p>
+<h3>2.2 Objetivos específicos</h3>
+<ul>
+  <li>Descrever a arquitetura em camadas do backend e a separação entre domínio e infraestrutura.</li>
+  <li>Registrar a topologia de containers, redes e volumes do ambiente de produção.</li>
+  <li>Documentar o modelo de dados, o mecanismo de migrações e a política de persistência.</li>
+  <li>Descrever o motor de geração automática de escala e suas regras de negócio.</li>
+  <li>Registrar o fluxo de deploy, os scripts de provisionamento e o ciclo de atualização.</li>
+  <li>Apontar controles de segurança implementados e melhorias planejadas.</li>
+  <li>Fornecer subsídio técnico para publicação sob domínio corporativo.</li>
+</ul>
+
+<h2 class="sec">3 Escopo funcional</h2>
+<p>O sistema cobre o ciclo completo da escala mensal de PAO/APAO:</p>
+<table>
+  <tr><th>Módulo</th><th>Funcionalidades</th></tr>
+  <tr><td>Administração</td><td>Login, dashboard com indicadores, gestão de colaboradores (tipo, senioridade, preferências de turno, restrições), configuração do motor de escala</td></tr>
+  <tr><td>Cadastros operacionais</td><td>Férias, folgas pedidas, voos, cursos, simulador, CMA, pré-alocações rotuladas</td></tr>
+  <tr><td>Escala</td><td>Geração automática (motor), edição manual em grade interativa, auditoria de cobertura (furos e sobrecobertura), publicação e despublicação, espelho da escala executada</td></tr>
+  <tr><td>Continuidade entre meses</td><td>Propagação automática de ND (após bloco T8/T8) e folga 6×1 para o dia 1 do mês seguinte</td></tr>
+  <tr><td>Portal do colaborador</td><td>Consulta da escala publicada, solicitações de folga/turno com fluxo de aprovação</td></tr>
+  <tr><td>Exportação</td><td>Grade em PDF/imagem para distribuição</td></tr>
+</table>
+
+<!-- 4 -->
+<div class="page-break"></div>
+<h2 class="sec">4 Arquitetura geral</h2>
+<p>A arquitetura segue separação por responsabilidades. O frontend não acessa o banco diretamente: toda operação passa pela API, que concentra autenticação, autorização, validação, regras de negócio e persistência.</p>
+<pre>Usuário ──HTTPS 443──▶ Nginx (host, TLS/Certbot)
+                          │
+          ┌───────────────┼──────────────────┐
+          ▼ /                                ▼ /api/
+   127.0.0.1:8080                     127.0.0.1:3333
+  ┌────────────────┐                 ┌────────────────┐
+  │ admin          │                 │ backend        │
+  │ nginx 1.27     │                 │ Node 22        │
+  │ (Angular dist) │                 │ Fastify 5      │
+  └────────────────┘                 └───────┬────────┘
+                                             │ rede interna Docker
+                                     ┌───────▼────────┐
+                                     │ db             │
+                                     │ PostgreSQL 16  │
+                                     │ volume:        │
+                                     │ piloto_pg_data │
+                                     └────────────────┘</pre>
+<h3>4.1 Princípios arquiteturais aplicados</h3>
+<ul>
+  <li>Regras de negócio isoladas em camada de domínio pura (sem I/O), testável unitariamente.</li>
+  <li>Contratos explícitos entre frontend e backend (DTOs validados com Zod).</li>
+  <li>Configuração por ambiente (variáveis; nenhum segredo versionado).</li>
+  <li>Infraestrutura reproduzível por script (provisionamento e deploy automatizados).</li>
+  <li>Migrações de banco versionadas e aplicadas de forma idempotente no boot.</li>
+  <li>Banco de dados sem exposição pública; serviços com bind em localhost atrás do proxy.</li>
+</ul>
+<h3>4.2 Camadas do backend</h3>
+<pre>backend/src/
+├── domain/          # Regras puras: motor de escala, validadores, regras 6×1, T8/T8/ND
+├── application/     # Use cases (gerar, publicar, editar) e serviços de orquestração
+├── infrastructure/  # Prisma, repositórios, mappers, autenticação
+└── interfaces/http/ # Controllers, DTOs (Zod), rotas Fastify</pre>
+
+<h2 class="sec">5 Organização de diretórios</h2>
+<pre>pilotodeapoiov2/            # Repositório orquestrador
+├── backend/                # API Node.js + Fastify + Prisma
+│   ├── prisma/             # schema.prisma, migrations, seeds
+│   └── src/                # domain / application / infrastructure / interfaces
+├── frontend-admin/         # Angular 19 + PrimeNG (SPA)
+├── infra/
+│   └── nginx/              # production-site.conf (proxy do host)
+├── scripts/                # deploy.ps1, deploy-remote.sh, vps-init.sh
+├── docs/                   # documentação e changelog
+├── docker-compose.yml      # desenvolvimento
+├── docker-compose.prod.yml # produção
+├── .env.example / .env.prod.example / .env.deploy.example
+└── README.md</pre>
+
+<!-- 6 -->
+<div class="page-break"></div>
+<h2 class="sec">6 Ambiente Docker</h2>
+<p>Produção e desenvolvimento utilizam Docker Compose com três serviços. Os Dockerfiles são multi-stage: o build TypeScript/Angular ocorre em estágio intermediário e a imagem final contém apenas artefatos de execução.</p>
+<table>
+  <tr><th>Serviço</th><th>Container</th><th>Imagem base</th><th>Exposição (produção)</th></tr>
+  <tr><td>admin</td><td>piloto_apoio_admin</td><td>nginx:1.27-alpine</td><td>127.0.0.1:8080 → 80</td></tr>
+  <tr><td>backend</td><td>piloto_apoio_backend</td><td>node:22-bookworm-slim</td><td>127.0.0.1:3333 → 3333</td></tr>
+  <tr><td>db</td><td>piloto_apoio_db</td><td>postgres:16-alpine</td><td>sem porta pública</td></tr>
+</table>
+<h3>6.1 Redes e volumes</h3>
+<ul>
+  <li>Rede interna do Compose: comunicação backend ↔ db pelo hostname <code>db:5432</code>.</li>
+  <li>Volume nomeado <code>piloto_pg_data</code>: persistência do PostgreSQL, sobrevive a rebuild e restart.</li>
+  <li>Healthcheck no Postgres (<code>pg_isready</code>); backend aguarda o banco ficar saudável antes de subir.</li>
+  <li><code>restart: unless-stopped</code> em todos os serviços.</li>
+</ul>
+<h3>6.2 Ciclo de vida do backend (entrypoint)</h3>
+<ul>
+  <li>Aguarda o PostgreSQL responder.</li>
+  <li>Executa <code>prisma migrate deploy</code> — aplica apenas migrações pendentes; falha aborta o start (a versão anterior permanece no ar).</li>
+  <li>Executa seed idempotente (turnos, cargos, usuário administrador — não recria dados excluídos).</li>
+  <li>Inicia a API na porta 3333.</li>
+</ul>
+
+<h2 class="sec">7 Proxy reverso e Nginx</h2>
+<p>O Nginx do host é o único ponto de entrada público, com TLS emitido e renovado automaticamente pelo Certbot (Let's Encrypt).</p>
+<table>
+  <tr><th>URL pública</th><th>Destino interno</th></tr>
+  <tr><td>https://dominio/ </td><td>SPA Angular (127.0.0.1:8080)</td></tr>
+  <tr><td>https://dominio/api/ </td><td>API Fastify (127.0.0.1:3333, prefixo removido no proxy)</td></tr>
+</table>
+<ul>
+  <li>Compressão gzip no Nginx, complementar à compressão da API (@fastify/compress).</li>
+  <li>Cabeçalhos <code>X-Forwarded-For</code> / <code>X-Forwarded-Proto</code> repassados ao backend.</li>
+  <li>Firewall (ufw): somente portas 22 (SSH administrativo), 80 e 443.</li>
+</ul>
+
+<!-- 8 -->
+<div class="page-break"></div>
+<h2 class="sec">8 Aplicação administrativa (frontend)</h2>
+<table>
+  <tr><th>Item</th><th>Implementação</th></tr>
+  <tr><td>Framework</td><td>Angular 19.2, standalone components, Signals</td></tr>
+  <tr><td>UI</td><td>PrimeNG 19 + PrimeIcons + PrimeFlex, tema customizado GOL</td></tr>
+  <tr><td>Comunicação</td><td>HttpClient com caminhos relativos (<code>/api</code>) — sem acoplamento a hostname</td></tr>
+  <tr><td>Autenticação</td><td>Token em storage; guards de rota por perfil</td></tr>
+  <tr><td>Grade de escala</td><td>Componente próprio com edição por célula/intervalo, seleção múltipla, crosshair, tooltips e auditoria visual de cobertura</td></tr>
+  <tr><td>Exportação</td><td>jsPDF + html2canvas (grade em PDF)</td></tr>
+  <tr><td>Testes</td><td>Karma/Jasmine para utilitários de grade e mapeamento de células</td></tr>
+  <tr><td>Build</td><td><code>ng build</code> em Dockerfile multi-stage; artefato servido por Nginx no container</td></tr>
+</table>
+
+<h2 class="sec">9 Backend</h2>
+<table>
+  <tr><th>Item</th><th>Implementação</th></tr>
+  <tr><td>Runtime</td><td>Node.js 22 LTS, ESM, TypeScript 5.8 estrito</td></tr>
+  <tr><td>Framework HTTP</td><td>Fastify 5.3 com @fastify/cors e @fastify/compress</td></tr>
+  <tr><td>Validação</td><td>Zod em todos os DTOs de entrada</td></tr>
+  <tr><td>Dependências de produção</td><td>Apenas 5 (fastify, cors, compress, prisma client, zod) — superfície de supply chain mínima</td></tr>
+  <tr><td>Health check</td><td><code>GET /api/health</code></td></tr>
+  <tr><td>Logs</td><td>Logger estruturado do Fastify (JSON) via <code>docker compose logs</code></td></tr>
+</table>
+<h3>9.1 Responsabilidades</h3>
+<ul>
+  <li>API REST orientada a recursos (colaboradores, turnos, escala, cadastros, portal, configuração).</li>
+  <li>Autenticação e emissão/verificação de tokens.</li>
+  <li>Controle de acesso por perfil (administrador, operador, colaborador).</li>
+  <li>Execução do motor de geração de escala e validação de regras.</li>
+  <li>Persistência via Prisma com transações onde necessário.</li>
+  <li>Registro de violações de regra (RuleViolation) para auditoria da geração.</li>
+</ul>
+
+<!-- 10 -->
+<div class="page-break"></div>
+<h2 class="sec">10 Banco de dados e Prisma</h2>
+<p>O PostgreSQL 16 é a fonte única de verdade. O Prisma define o schema, gera o cliente tipado e executa as migrações versionadas (SQL auditável em <code>prisma/migrations/</code>).</p>
+<h3>10.1 Modelos (19)</h3>
+<table>
+  <tr><th>Grupo</th><th>Modelos</th></tr>
+  <tr><td>Pessoas e acesso</td><td>User, Role, Employee, EmployeeFlightRestriction, EmployeeShiftRestriction, EmployeePreferredShift, EmployeeMonthlyShiftPreference, EmployeeSpecificShiftRequest</td></tr>
+  <tr><td>Escala planejada</td><td>ScheduleMonth, ScheduleAssignment, PreAllocation, RuleViolation, Shift</td></tr>
+  <tr><td>Escala executada</td><td>ExecutedScheduleAssignment, ExecutedPreAllocation</td></tr>
+  <tr><td>Cadastros</td><td>Vacation, RequestedDayOff, FlightAssignment</td></tr>
+  <tr><td>Configuração</td><td>SystemConfig (parâmetros do motor de escala)</td></tr>
+</table>
+<h3>10.2 Convenções aplicadas</h3>
+<ul>
+  <li>Relações com <code>@relation</code> nos dois lados e regras de deleção explícitas.</li>
+  <li>Unique constraints de integridade (ex.: um assignment por colaborador/data; um ScheduleMonth por ano/mês).</li>
+  <li><code>createdAt</code>/<code>updatedAt</code> em todas as tabelas (trilha temporal).</li>
+  <li>Índices nos campos de consulta frequente.</li>
+  <li>Migrations imutáveis após aplicadas; seed idempotente.</li>
+</ul>
+
+<h2 class="sec">11 Motor de geração de escala</h2>
+<p>O motor (clean-engine) é um algoritmo determinístico em TypeScript puro, na camada de domínio, sem dependência de banco ou HTTP — o que permite cobertura completa por testes unitários.</p>
+<h3>11.1 Regras implementadas</h3>
+<ul>
+  <li>Cobertura diária dos turnos PAO (T6, T7, T8, T9) conforme configuração.</li>
+  <li>Bloco indivisível T8/T8/ND (ND obrigatório no 3º dia após dois T8 consecutivos).</li>
+  <li>Máximo de 6 dias consecutivos de trabalho (6×1), contando turnos, voos, cursos e ND.</li>
+  <li>Descanso mínimo de 12 horas entre turnos.</li>
+  <li>Espaçamento e agrupamento configuráveis por turno; metas de turnos e folgas por colaborador.</li>
+  <li>Preferências de turno por senioridade, com alocação em rodízio de blocos.</li>
+  <li>Pilotos FCF (turno fixo por dia da semana).</li>
+  <li>Continuidade entre meses: ND e folga 6×1 pré-alocados no dia 1 do mês seguinte, gravados na geração, edição manual e publicação.</li>
+  <li>Modo “só preferências”: aloca as preferências e deixa os furos para fechamento manual.</li>
+</ul>
+<h3>11.2 Parametrização</h3>
+<p>Regras, metas, espaçamentos e escopo de colaboradores são configuráveis pela tela Configurações → Motor de Escala, persistidos em <code>SystemConfig</code> — sem redeploy para ajustar comportamento.</p>
+
+<!-- 12 -->
+<div class="page-break"></div>
+<h2 class="sec">12 Segurança</h2>
+<table>
+  <tr><th>Controle</th><th>Implementação atual</th></tr>
+  <tr><td>Transporte</td><td>TLS (Certbot/Let's Encrypt), renovação automática, redirecionamento HTTP→HTTPS</td></tr>
+  <tr><td>Superfície de rede</td><td>Somente 80/443 públicos; SSH restrito; DB e API sem exposição direta</td></tr>
+  <tr><td>Autenticação</td><td>Token assinado HMAC-SHA256 (segredo de 64 hex em variável de ambiente), verificação com comparação em tempo constante</td></tr>
+  <tr><td>Autorização</td><td>Perfis verificados na API; colaborador acessa somente a própria escala</td></tr>
+  <tr><td>Entrada</td><td>Validação Zod em todos os endpoints</td></tr>
+  <tr><td>Persistência</td><td>Prisma — queries parametrizadas (sem SQL injection por concatenação)</td></tr>
+  <tr><td>CORS</td><td>Allowlist explícita por domínio</td></tr>
+  <tr><td>Segredos</td><td><code>.env.prod</code> somente no servidor, gerado com <code>openssl rand</code>; nunca versionado</td></tr>
+</table>
+<h3>12.1 Melhorias planejadas (hardening)</h3>
+<ul>
+  <li>Hash de senha: migrar de SHA-256 para bcrypt/argon2id (transparente no próximo login).</li>
+  <li>Rate limiting no endpoint de autenticação.</li>
+  <li>HSTS e CSP no Nginx.</li>
+  <li>Integração SSO (OIDC) caso exigido pela infraestrutura corporativa.</li>
+</ul>
+
+<h2 class="sec">13 Configuração e variáveis de ambiente</h2>
+<pre># .env.prod (somente no servidor — valores ilustrativos)
+APP_DOMAIN=pcoordenador.com.br
+POSTGRES_PASSWORD=&lt;openssl rand -hex 16&gt;
+JWT_SECRET=&lt;openssl rand -hex 32&gt;
+
+# Derivadas no docker-compose.prod.yml
+DATABASE_URL=postgresql://piloto:${POSTGRES_PASSWORD}@db:5432/piloto_apoio_v2
+CORS_ORIGINS=https://${APP_DOMAIN},https://www.${APP_DOMAIN}
+NODE_ENV=production
+PORT=3333</pre>
+<ul>
+  <li><code>.env.example</code>, <code>.env.prod.example</code> e <code>.env.deploy.example</code> versionados sem segredos.</li>
+  <li><code>.env.deploy</code> (máquina do desenvolvedor) guarda apenas host/usuário/caminho do servidor.</li>
+</ul>
+
+<!-- 14 -->
+<div class="page-break"></div>
+<h2 class="sec">14 Fluxo de desenvolvimento e deploy</h2>
+<h3>14.1 Desenvolvimento local</h3>
+<ul>
+  <li>Docker Compose local espelhando produção (API 3333/3334, Postgres com volume próprio).</li>
+  <li>Hot reload: <code>tsx watch</code> no backend, <code>ng serve</code> no frontend.</li>
+  <li>Testes de regras do motor executados a cada alteração relevante.</li>
+</ul>
+<h3>14.2 Deploy em produção</h3>
+<ul>
+  <li><code>scripts/deploy.ps1</code>: empacota o código (tar, excluindo node_modules, .env e volumes) e envia por SCP/SSH.</li>
+  <li><code>scripts/deploy-remote.sh</code> no servidor: <code>docker compose build backend admin</code> + <code>up -d</code> + prune de imagens.</li>
+  <li>Migrações aplicadas automaticamente no boot do backend (seção 6.2).</li>
+  <li>Downtime de segundos (recreate dos containers); banco intocado.</li>
+  <li>Rollback: redeploy do pacote anterior (migrações são forward-only).</li>
+</ul>
+<h3>14.3 Provisionamento de servidor novo</h3>
+<p><code>scripts/vps-init.sh</code> instala Docker, Nginx, Certbot e ufw, configura o site com o domínio informado, gera <code>.env.prod</code> com segredos aleatórios e emite o certificado — infraestrutura reproduzível do zero em minutos.</p>
+
+<h2 class="sec">15 Padrões de qualidade e testes</h2>
+<ul>
+  <li>TypeScript em modo estrito no backend e no frontend.</li>
+  <li>Backend: Vitest — dezenas de suítes cobrindo o motor de escala (T8/T8/ND, 6×1, espaçamento, preferências, continuidade entre meses, edição manual, FCF).</li>
+  <li>Frontend: Karma/Jasmine para utilitários críticos da grade (mapeamento de células, auditoria de cobertura, opções de alocação manual).</li>
+  <li>Build de verificação (<code>tsc</code> / <code>ng build</code>) obrigatório antes de deploy.</li>
+  <li>Regra operacional: mudanças de código exigem rebuild dos containers afetados (sem “container antigo com código novo”).</li>
+</ul>
+
+<h2 class="sec">16 Operação, monitoramento e backup</h2>
+<table>
+  <tr><th>Item</th><th>Situação atual</th><th>Evolução recomendada</th></tr>
+  <tr><td>Health</td><td>GET /api/health; healthcheck do Postgres</td><td>Monitoramento externo (uptime)</td></tr>
+  <tr><td>Logs</td><td>JSON estruturado via docker compose logs</td><td>Agregação centralizada</td></tr>
+  <tr><td>Restart</td><td>unless-stopped em todos os serviços</td><td>—</td></tr>
+  <tr><td>Backup</td><td>Volume persistente; dump manual sob demanda</td><td>pg_dump diário + retenção offsite + teste de restore (RPO 24h)</td></tr>
+  <tr><td>Recuperação</td><td>vps-init.sh + deploy + restore de dump reconstroem o ambiente</td><td>Documentar RTO formal</td></tr>
+</table>
+
+<!-- 17 -->
+<div class="page-break"></div>
+<h2 class="sec">17 Migração para domínio corporativo</h2>
+<p>A aplicação não possui acoplamento a hostname no código: o SPA usa caminhos relativos (<code>/api</code>) e o domínio é configuração (<code>APP_DOMAIN</code>, CORS, <code>server_name</code>). A publicação sob um domínio corporativo (ex.: <code>www.pcoordenador.voegol.com.br</code>) exige apenas:</p>
+<ul>
+  <li>Registro DNS apontando para o host que servirá a aplicação.</li>
+  <li>Certificado TLS para o novo FQDN (corporativo ou Let's Encrypt).</li>
+  <li>Atualização de <code>APP_DOMAIN</code> e recarga do Nginx.</li>
+</ul>
+<h3>17.1 Modelos de hospedagem possíveis</h3>
+<table>
+  <tr><th>Modelo</th><th>Descrição</th></tr>
+  <tr><td>A — DNS corporativo → host atual</td><td>Cutover imediato, sem migração de infraestrutura</td></tr>
+  <tr><td>B — Migração para infra corporativa</td><td>Os 3 containers em VM/Kubernetes interno (Deployments + PVC + Ingress TLS); restore por dump</td></tr>
+  <tr><td>C — Reverse proxy corporativo</td><td>Edge com SSO/WAF na frente; aplicação onde estiver</td></tr>
+</table>
+<h3>17.2 Requisitos mínimos de infraestrutura (modelo B)</h3>
+<table>
+  <tr><th>Recurso</th><th>Mínimo</th><th>Confortável</th></tr>
+  <tr><td>SO</td><td>Linux com Docker</td><td>—</td></tr>
+  <tr><td>vCPU</td><td>2</td><td>4</td></tr>
+  <tr><td>RAM</td><td>4 GB</td><td>8 GB</td></tr>
+  <tr><td>Disco</td><td>40 GB SSD</td><td>80 GB</td></tr>
+  <tr><td>Rede</td><td>Ingress 80/443</td><td>—</td></tr>
+</table>
+
+<h2 class="sec">18 Roadmap de evolução</h2>
+<table>
+  <tr><th>Prioridade</th><th>Entrega</th></tr>
+  <tr><td>1</td><td>Backup automatizado (pg_dump diário + retenção + teste de restore)</td></tr>
+  <tr><td>2</td><td>Hash de senha bcrypt/argon2id com migração transparente</td></tr>
+  <tr><td>3</td><td>Rate limiting no login; HSTS e CSP no Nginx</td></tr>
+  <tr><td>4</td><td>Monitoramento externo do /api/health</td></tr>
+  <tr><td>5</td><td>Publicação sob domínio corporativo (DNS + TLS + configuração)</td></tr>
+  <tr><td>6</td><td>SSO corporativo (OIDC), mantendo perfis atuais</td></tr>
+  <tr><td>7</td><td>Pipeline CI/CD (build, testes e deploy automatizados)</td></tr>
+</table>
+
+<h2 class="sec">19 Conclusão</h2>
+<p>O PCoordenador encontra-se em produção com arquitetura em camadas, infraestrutura containerizada e reproduzível por script, migrações de banco versionadas, regras de negócio isoladas e testadas, e superfície de exposição mínima. O sistema está preparado para evolução contínua e para integração à infraestrutura corporativa — a migração de domínio é operação de DNS, TLS e configuração, sem alteração de código.</p>
+<p>Os pontos de melhoria conhecidos (backup formal, hash de senha, rate limiting) estão mapeados com plano de correção de baixo esforço, priorizados no roadmap da seção 18.</p>
+
+<h2 class="sec">Apêndice A — Artefatos de referência no repositório</h2>
+<ul>
+  <li><code>README.md</code> — visão geral e fases do projeto.</li>
+  <li><code>docker-compose.yml</code> / <code>docker-compose.prod.yml</code> — orquestração.</li>
+  <li><code>infra/nginx/production-site.conf</code> — proxy do host.</li>
+  <li><code>scripts/deploy.ps1</code>, <code>scripts/deploy-remote.sh</code>, <code>scripts/vps-init.sh</code> — deploy e provisionamento.</li>
+  <li><code>backend/prisma/schema.prisma</code> — modelo de dados.</li>
+  <li><code>backend/src/domain/schedule/clean-engine/</code> — motor de escala.</li>
+  <li><code>docs/relatorio-ti-gol-dominio-pcoordenador.md</code> — relatório para reunião com TI.</li>
+</ul>
+
+<h2 class="sec">Apêndice B — Endereços e portas</h2>
+<table>
+  <tr><th>Contexto</th><th>Endereço</th></tr>
+  <tr><td>Produção (público)</td><td>https://www.pcoordenador.com.br</td></tr>
+  <tr><td>API (público)</td><td>https://www.pcoordenador.com.br/api</td></tr>
+  <tr><td>Health check</td><td>https://www.pcoordenador.com.br/api/health</td></tr>
+  <tr><td>Admin local (Docker)</td><td>http://localhost:4201</td></tr>
+  <tr><td>API local (Docker)</td><td>http://localhost:3333 ou 3334 (conforme .env)</td></tr>
+</table>
+
+</body>
+</html>

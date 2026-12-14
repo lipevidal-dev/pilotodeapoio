@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GenerationWorkspace } from "../domain/schedule/generation-workspace.js";
-import { buildOperationalSummary } from "../domain/schedule/operational-summary.js";
+import { GenerationWorkspace } from "../domain/schedule/_legacy/generation-workspace.js";
+import { buildOperationalSummary } from "../domain/schedule/_legacy/operational-summary.js";
 import {
   computeTurnRateio,
   countAllocatedTurns,
-} from "../domain/schedule/real-schedule-turn-rateio.js";
+} from "../domain/schedule/_legacy/real-schedule-turn-rateio.js";
 import { minimalPaoInput } from "./generation-fixtures.js";
 
 function paoUuid(i = 0): string {

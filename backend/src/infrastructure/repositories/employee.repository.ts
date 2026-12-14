@@ -31,6 +31,10 @@ const employeeDetailInclude = {
     include: { shift: true },
     orderBy: [{ year: "asc" as const }, { month: "asc" as const }, { dayOfMonth: "asc" as const }],
   },
+  users: {
+    select: { id: true, email: true },
+    take: 1,
+  },
 };
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -57,6 +61,7 @@ export class EmployeeRepository {
     roleId?: string | null;
     birthDate?: string | null;
     active?: boolean;
+    inactiveAt?: string | null;
     seniorityNumber?: number | null;
     noFlightDates?: string[];
     restrictedShiftIds?: string[];
@@ -71,9 +76,14 @@ export class EmployeeRepository {
     isFcf?: boolean;
     fcfSchedule?: FcfScheduleEntry[];
     inInstruction?: boolean;
+    instructionStartDate?: string | null;
+    instructionEndDate?: string | null;
+    manualScheduleOnly?: boolean;
+    isCmte?: boolean;
   }) {
     const {
       birthDate,
+      inactiveAt,
       seniorityNumber,
       type,
       noFlightDates,
@@ -83,6 +93,10 @@ export class EmployeeRepository {
       isFcf,
       fcfSchedule,
       inInstruction,
+      instructionStartDate,
+      instructionEndDate,
+      manualScheduleOnly,
+      isCmte,
       ...rest
     } = data;
 
@@ -94,9 +108,14 @@ export class EmployeeRepository {
             type,
             seniorityNumber: position,
             birthDate: birthDate ? toDbDate(birthDate) : null,
+            inactiveAt: inactiveAt ? toDbDate(inactiveAt) : null,
             isFcf: isFcf ?? false,
             fcfSchedule: isFcf ? (fcfSchedule ?? []) as unknown as Prisma.InputJsonValue : [],
             inInstruction: inInstruction ?? false,
+            instructionStartDate: instructionStartDate ? toDbDate(instructionStartDate) : null,
+            instructionEndDate: instructionEndDate ? toDbDate(instructionEndDate) : null,
+            manualScheduleOnly: manualScheduleOnly ?? false,
+            isCmte: isCmte ?? false,
           },
           include: employeeInclude,
         }),
@@ -124,6 +143,7 @@ export class EmployeeRepository {
       roleId?: string | null;
       birthDate?: string | null;
       active?: boolean;
+      inactiveAt?: string | null;
       seniorityNumber?: number | null;
       noFlightDates?: string[];
       restrictedShiftIds?: string[];
@@ -138,6 +158,10 @@ export class EmployeeRepository {
       isFcf?: boolean;
       fcfSchedule?: FcfScheduleEntry[];
       inInstruction?: boolean;
+      instructionStartDate?: string | null;
+      instructionEndDate?: string | null;
+      manualScheduleOnly?: boolean;
+      isCmte?: boolean;
     },
   ) {
     const current = await prisma.employee.findUnique({ where: { id } });
@@ -145,6 +169,7 @@ export class EmployeeRepository {
 
     const {
       birthDate,
+      inactiveAt,
       seniorityNumber,
       type,
       noFlightDates,
@@ -154,6 +179,10 @@ export class EmployeeRepository {
       isFcf,
       fcfSchedule,
       inInstruction,
+      instructionStartDate,
+      instructionEndDate,
+      manualScheduleOnly,
+      isCmte,
       ...rest
     } = data;
     const nextType = type ?? current.type;
@@ -184,6 +213,9 @@ export class EmployeeRepository {
       if (birthDate !== undefined) {
         patch.birthDate = birthDate ? toDbDate(birthDate) : null;
       }
+      if (inactiveAt !== undefined) {
+        patch.inactiveAt = inactiveAt ? toDbDate(inactiveAt) : null;
+      }
       if (isFcf !== undefined) {
         patch.isFcf = isFcf;
         if (!isFcf) {
@@ -195,6 +227,18 @@ export class EmployeeRepository {
       }
       if (inInstruction !== undefined) {
         patch.inInstruction = inInstruction;
+      }
+      if (instructionStartDate !== undefined) {
+        patch.instructionStartDate = instructionStartDate ? toDbDate(instructionStartDate) : null;
+      }
+      if (instructionEndDate !== undefined) {
+        patch.instructionEndDate = instructionEndDate ? toDbDate(instructionEndDate) : null;
+      }
+      if (manualScheduleOnly !== undefined) {
+        patch.manualScheduleOnly = manualScheduleOnly;
+      }
+      if (isCmte !== undefined) {
+        patch.isCmte = isCmte;
       }
 
       if (Object.keys(patch).length > 0) {

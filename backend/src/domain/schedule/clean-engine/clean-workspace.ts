@@ -22,6 +22,7 @@ import { CleanAuditLog } from "./clean-audit.js";
 import { motorRuleEnabled, motorShiftMaxConsecutivos, motorShiftMetaTurnos, motorShiftRuleEnabled, sumMotorShiftMetaTurnos } from "./clean-motor-rules.js";
 import { motorShiftParamValue } from "../next-motor/next-motor-shift-params.js";
 import {
+  allowsIsolatedCoverageDay,
   employeePrefersShift,
   isBlockedOnlyByTurnSpacing,
   isT8PreferredPao,
@@ -35,6 +36,8 @@ import {
   baseShiftCode,
   isInstructionShiftCode,
 } from "../instruction-shift.js";
+import { isEmployeeInInstructionOnDate } from "../../employee/instruction-period.js";
+import type { InstructionPeriodFields } from "../../employee/instruction-period.js";
 import {
   detectVacationFortnight,
   vacationDatesForEmployee,
@@ -71,7 +74,7 @@ export class CleanWorkspace {
   readonly audit = new CleanAuditLog();
   /** PAOs em férias quinzenais — metas e alocações só na quinzena livre. */
   readonly vacationFortnightByUuid = new Map<string, VacationFortnight>();
-  readonly instructionByUuid = new Map<string, boolean>();
+  readonly instructionProfileByUuid = new Map<string, InstructionPeriodFields>();
 
   constructor(input: GenerationInput, options: CleanEngineOptions = {}) {
     this.input = input;
@@ -98,8 +101,15 @@ export class CleanWorkspace {
       options.allowedShiftCodes ??
       (this.usesNextMotorRules() ? this.coverageShiftCodes : this.resolveCoverageShiftCodes());
     this.allowedShiftCodes = new Set(allowed.map((code) => code.toUpperCase()));
-    this.instructionByUuid = new Map(
-      input.employees.map((e) => [e.uuid, Boolean(e.employee.inInstruction)]),
+    this.instructionProfileByUuid = new Map(
+      input.employees.map((e) => [
+        e.uuid,
+        {
+          inInstruction: e.employee.inInstruction,
+          instructionStartDate: e.employee.instructionStartDate,
+          instructionEndDate: e.employee.instructionEndDate,
+        },
+      ]),
     );
     this.loadCrossMonthHistory();
     this.loadCrossMonthPreAllocationsFromInput();
@@ -221,17 +231,22 @@ export class CleanWorkspace {
       shiftRestrictions: this.input.shiftRestrictions,
       preferredShifts: this.input.preferredShifts,
       parallelShiftCodes: new Set(listParallelShiftCodes(this.input.shifts)),
+      // Sempre: SIM/VOO/ND/CURSO contam na 6x1 (não depende do motor NEXT).
+      continuityBlocked: this.mergedBlockedForContinuity(),
     };
 
-    if (!this.usesNextMotorRules()) return opts;
+    if (!this.usesNextMotorRules()) {
+      opts.maxConsecutiveWork = 6;
+      return opts;
+    }
 
     if (motorRuleEnabled(this.options, "max_6_consecutive")) {
       const codes = this.coverageShiftCodes.length ? this.coverageShiftCodes : ["T6", "T7", "T8", "T9"];
       const maxValues = codes.map((code) => motorShiftMaxConsecutivos(this.options, code, 6));
       opts.maxConsecutiveWork = Math.min(...maxValues);
+    } else {
+      opts.maxConsecutiveWork = 6;
     }
-
-    opts.continuityBlocked = this.mergedBlockedForContinuity();
 
     return opts;
   }
@@ -381,15 +396,14 @@ export class CleanWorkspace {
     return this.hasTotalMetaHeadroom(uuid, 2) && this.hasDiasTrabalhadosHeadroom(uuid, 3);
   }
 
-  /** Preferência: maior déficit de meta primeiro; cobertura residual: mais novo primeiro. */
+  /** Preferência: senioridade → maior déficit de meta (FASE 5). */
   sortEmployeesForPreferredFill(employees: GenerationInputEmployee[]): GenerationInputEmployee[] {
     return [...employees].sort((a, b) => {
-      const deficitCmp = this.metaTurnosDeficit(b.uuid) - this.metaTurnosDeficit(a.uuid);
-      if (deficitCmp !== 0) return deficitCmp;
-      return (
+      const senCmp =
         a.employee.seniority - b.employee.seniority ||
-        a.employee.name.localeCompare(b.employee.name)
-      );
+        a.employee.name.localeCompare(b.employee.name);
+      if (senCmp !== 0) return senCmp;
+      return this.metaTurnosDeficit(b.uuid) - this.metaTurnosDeficit(a.uuid);
     });
   }
 
@@ -484,6 +498,7 @@ export class CleanWorkspace {
     const did = this.uuidToDomain.get(uuid);
     if (did == null) return;
     const key = assignmentKey(did, date);
+    this.unassignPlannedDay(did, date);
     this.blocked.set(key, label);
     this.removeAllocationForDay(uuid, date);
     this.allocations.push({ employeeUuid: uuid, date, label });
@@ -546,7 +561,9 @@ export class CleanWorkspace {
         continue;
       }
       if (isRateioTurnCode(upper)) {
-        this.assignShift(lock.employeeUuid, lock.date, upper, phase, "pré-alocação admin");
+        this.assignShift(lock.employeeUuid, lock.date, upper, phase, "pré-alocação admin", {
+          bypassMotorRules: true,
+        });
         continue;
       }
       this.blockDay(lock.employeeUuid, lock.date, label, phase, "APPLY_LOCKED");
@@ -586,8 +603,10 @@ export class CleanWorkspace {
     });
   }
 
-  isEmployeeInInstruction(employeeUuid: string): boolean {
-    return this.instructionByUuid.get(employeeUuid) ?? false;
+  isEmployeeInInstruction(employeeUuid: string, date: string): boolean {
+    const profile = this.instructionProfileByUuid.get(employeeUuid);
+    if (!profile) return false;
+    return isEmployeeInInstructionOnDate(profile, date);
   }
 
   assignShift(
@@ -596,12 +615,17 @@ export class CleanWorkspace {
     shiftCode: string,
     phase: string,
     reason: string,
+    opts?: { bypassMotorRules?: boolean },
   ): boolean {
     const emp = this.input.employees.find((e) => e.uuid === employeeUuid);
     if (!emp) return false;
     let normalized = shiftCode.toUpperCase();
-    normalized = applyInstructionShiftIfNeeded(normalized, this.isEmployeeInInstruction(employeeUuid));
-    if (isRateioTurnCode(normalized) && !this.isShiftAllowedForGeneration(normalized)) {
+    normalized = applyInstructionShiftIfNeeded(normalized, this.isEmployeeInInstruction(employeeUuid, date));
+    if (
+      !opts?.bypassMotorRules &&
+      isRateioTurnCode(normalized) &&
+      !this.isShiftAllowedForGeneration(normalized)
+    ) {
       this.audit.record("COVERAGE_FAILED", phase, `turno ${normalized} desabilitado na configuração do motor`, {
         date,
         shiftCode: normalized,
@@ -824,54 +848,78 @@ export class CleanWorkspace {
           });
 
         let assigned = false;
-        if (this.usesNextMotorRules()) {
+        const nextMotor = this.usesNextMotorRules();
+        const allowIsolate = !nextMotor || allowsIsolatedCoverageDay(normalized);
+
+        if (nextMotor) {
           assigned = tryFillCoverageBlock(this, date, shiftCode, phase, candidates);
         }
-        for (const c of candidates) {
-          if (assigned) break;
-          if (
-            motorShiftRuleEnabled(this.options, "pao_espacamento_turnos", normalized) &&
-            prefersRateioShift(this, c.domainId, normalized) &&
-            isBlockedOnlyByTurnSpacing(this, c.domainId, date, normalized)
-          ) {
-            continue;
-          }
-          if (this.tryAssign(c.uuid, date, shiftCode, phase)) {
-            assigned = true;
-            break;
-          }
-        }
-        if (
-          !assigned &&
-          motorShiftRuleEnabled(this.options, "pao_espacamento_turnos", normalized)
-        ) {
+
+        // Turno unitário (T9) ou motor legado: pode fechar furo em 1 dia.
+        // T6/T7 no NEXT: só bloco (já tentado acima) — nunca turno isolado.
+        if (!assigned && allowIsolate) {
           for (const c of candidates) {
             if (
-              !prefersRateioShift(this, c.domainId, normalized) ||
-              !isBlockedOnlyByTurnSpacing(this, c.domainId, date, normalized)
+              motorShiftRuleEnabled(this.options, "pao_espacamento_turnos", normalized) &&
+              prefersRateioShift(this, c.domainId, normalized) &&
+              isBlockedOnlyByTurnSpacing(this, c.domainId, date, normalized)
             ) {
               continue;
             }
             if (this.tryAssign(c.uuid, date, shiftCode, phase)) {
               assigned = true;
-              this.audit.record(
-                "COVERAGE_ASSIGNED",
-                phase,
-                "cobertura com exceção de espaçamento",
-                {
-                  date,
-                  shiftCode: normalized,
-                  employeeUuid: c.uuid,
-                  employeeName: c.employee.name,
-                },
-              );
               break;
+            }
+          }
+        }
+
+        if (
+          !assigned &&
+          motorShiftRuleEnabled(this.options, "pao_espacamento_turnos", normalized)
+        ) {
+          if (nextMotor && !allowIsolate) {
+            // Preferente bloqueado só por espaçamento: tenta bloco furando espaçamento.
+            assigned = tryFillCoverageBlock(this, date, shiftCode, phase, candidates, {
+              bypassSpacing: true,
+            });
+            // Último recurso cobertura: qualquer candidato em bloco, sem espaçamento.
+            if (!assigned) {
+              assigned = tryFillCoverageBlock(this, date, shiftCode, phase, candidates, {
+                bypassSpacing: true,
+                anyCandidate: true,
+              });
+            }
+          } else if (allowIsolate) {
+            for (const c of candidates) {
+              if (
+                !prefersRateioShift(this, c.domainId, normalized) ||
+                !isBlockedOnlyByTurnSpacing(this, c.domainId, date, normalized)
+              ) {
+                continue;
+              }
+              if (this.tryAssign(c.uuid, date, shiftCode, phase)) {
+                assigned = true;
+                this.audit.record(
+                  "COVERAGE_ASSIGNED",
+                  phase,
+                  "cobertura com exceção de espaçamento",
+                  {
+                    date,
+                    shiftCode: normalized,
+                    employeeUuid: c.uuid,
+                    employeeName: c.employee.name,
+                  },
+                );
+                break;
+              }
             }
           }
         }
         if (!assigned) {
           const reasons = candidates.length
-            ? `nenhum PAO elegível entre ${candidates.length} candidato(s)`
+            ? nextMotor && !allowIsolate
+              ? `nenhum bloco ≥3 dias elegível entre ${candidates.length} candidato(s)`
+              : `nenhum PAO elegível entre ${candidates.length} candidato(s)`
             : "nenhum PAO cadastrado";
           this.audit.record("COVERAGE_FAILED", phase, reasons, { date, shiftCode });
         }
@@ -980,6 +1028,38 @@ export class CleanWorkspace {
         this.setBlockDay(emp.uuid, ndDate, "ND");
         this.audit.record("T8_ND_APPLIED", phase, "ND alocado após par T8/T8", {
           date: ndDate,
+          employeeUuid: emp.uuid,
+          employeeName: emp.employee.name,
+        });
+      }
+    }
+    this.scrubOrphanNdAllocations();
+  }
+
+  /**
+   * Remove ND sem par T8/T8 imediatamente anterior (inclui histórico cross-month).
+   * Evita ND “aleatório” / consecutivos após remoção de T8 isolado ou regeneração parcial.
+   */
+  scrubOrphanNdAllocations(): void {
+    const phase = "T8_ND";
+    for (const emp of this.paoEmployees) {
+      const did = emp.domainId;
+      for (const day of this.days) {
+        const label = this.blocked.get(assignmentKey(did, day));
+        if (!label) continue;
+        const upper = normalizeOperationalLabel(label).toUpperCase();
+        if (upper !== "ND" && upper !== CROSS_MONTH_ND_LABEL.toUpperCase()) continue;
+
+        const prev = addDays(day, -1);
+        const prev2 = addDays(day, -2);
+        const merged = this.mergedPlannedSnapshot();
+        const t8Prev = merged.get(assignmentKey(did, prev))?.toUpperCase() === "T8";
+        const t8Prev2 = merged.get(assignmentKey(did, prev2))?.toUpperCase() === "T8";
+        if (t8Prev && t8Prev2) continue;
+
+        this.clearBlock(did, day);
+        this.audit.record("T8_ND_BLOCKED", phase, "ND órfão removido — exige par T8/T8 no dia anterior", {
+          date: day,
           employeeUuid: emp.uuid,
           employeeName: emp.employee.name,
         });

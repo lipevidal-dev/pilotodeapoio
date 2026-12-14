@@ -59,6 +59,41 @@ const fcfScheduleEntrySchema = z.object({
 
 const fcfScheduleArray = z.array(fcfScheduleEntrySchema).optional().default([]);
 
+function refineInstructionPeriod(
+  data: {
+    instructionStartDate?: string | null;
+    instructionEndDate?: string | null;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const start = data.instructionStartDate ?? null;
+  const end = data.instructionEndDate ?? null;
+  if (!start && !end) return;
+  if (!start) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Informe a data de início do período de instrução",
+      path: ["instructionStartDate"],
+    });
+    return;
+  }
+  if (!end) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Informe a data fim do período de instrução",
+      path: ["instructionEndDate"],
+    });
+    return;
+  }
+  if (end < start) {
+    ctx.addIssue({
+      code: "custom",
+      message: "A data fim deve ser igual ou posterior à data de início",
+      path: ["instructionEndDate"],
+    });
+  }
+}
+
 function refineFcfSchedule(
   data: { isFcf?: boolean; fcfSchedule?: Array<{ shiftId: string; weekday: number }> },
   ctx: z.RefinementCtx,
@@ -99,6 +134,39 @@ function rejectRestrictedPreferredOverlap(
 
 
 
+const portalLoginField = z
+  .string()
+  .trim()
+  .min(3, "Login deve ter ao menos 3 caracteres")
+  .max(20, "Login deve ter no máximo 20 caracteres")
+  .regex(/^[a-zA-Z0-9._@-]+$/, "Login contém caracteres inválidos")
+  .optional()
+  .nullable();
+
+const portalPasswordField = z
+  .string()
+  .min(6, "Senha deve ter ao menos 6 caracteres")
+  .max(20, "Senha deve ter no máximo 20 caracteres")
+  .optional()
+  .nullable();
+
+function refinePortalAccess(
+  data: { portalLogin?: string | null; portalPassword?: string | null },
+  ctx: z.RefinementCtx,
+  mode: "create" | "update",
+): void {
+  const login = data.portalLogin?.trim();
+  const password = data.portalPassword?.trim();
+  if (!login) return;
+  if (mode === "create" && !password) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Informe a senha ao definir login do portal",
+      path: ["portalPassword"],
+    });
+  }
+}
+
 export const createEmployeeSchema = z
 
   .object({
@@ -114,6 +182,7 @@ export const createEmployeeSchema = z
     seniorityNumber: z.number().int().positive().optional(),
 
     active: z.boolean().optional().default(true),
+    inactiveAt: birthDateField,
 
     noFlightDates: isoDateArray,
 
@@ -128,6 +197,18 @@ export const createEmployeeSchema = z
     fcfSchedule: fcfScheduleArray,
 
     inInstruction: z.boolean().optional().default(false),
+
+    instructionStartDate: birthDateField,
+
+    instructionEndDate: birthDateField,
+
+    manualScheduleOnly: z.boolean().optional().default(false),
+
+    isCmte: z.boolean().optional().default(false),
+
+    portalLogin: portalLoginField,
+
+    portalPassword: portalPasswordField,
 
   })
 
@@ -157,7 +238,17 @@ export const createEmployeeSchema = z
 
   .refine((d) => rejectRestrictedPreferredOverlap(d.restrictedShiftIds, d.preferredShiftIds))
 
-  .superRefine((d, ctx) => refineFcfSchedule(d, ctx));
+  .superRefine((d, ctx) => refineFcfSchedule(d, ctx))
+  .superRefine((d, ctx) => refinePortalAccess(d, ctx, "create"))
+  .superRefine((d, ctx) =>
+    refineInstructionPeriod(
+      {
+        instructionStartDate: d.instructionStartDate,
+        instructionEndDate: d.instructionEndDate,
+      },
+      ctx,
+    ),
+  );
 
 
 
@@ -176,6 +267,7 @@ export const updateEmployeeSchema = z
     seniorityNumber: z.number().int().positive().optional().nullable(),
 
     active: z.boolean().optional(),
+    inactiveAt: birthDateField,
 
     noFlightDates: isoDateArray.optional(),
 
@@ -190,6 +282,18 @@ export const updateEmployeeSchema = z
     fcfSchedule: fcfScheduleArray.optional(),
 
     inInstruction: z.boolean().optional(),
+
+    instructionStartDate: birthDateField,
+
+    instructionEndDate: birthDateField,
+
+    manualScheduleOnly: z.boolean().optional(),
+
+    isCmte: z.boolean().optional(),
+
+    portalLogin: portalLoginField,
+
+    portalPassword: portalPasswordField,
 
   })
 
@@ -218,6 +322,14 @@ export const updateEmployeeSchema = z
       {
         isFcf: d.isFcf,
         fcfSchedule: d.fcfSchedule,
+      },
+      ctx,
+    );
+    refinePortalAccess(d, ctx, "update");
+    refineInstructionPeriod(
+      {
+        instructionStartDate: d.instructionStartDate,
+        instructionEndDate: d.instructionEndDate,
       },
       ctx,
     );

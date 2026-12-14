@@ -1,8 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Employee, Role } from "@prisma/client";
 import { EmployeeUseCase } from "../application/use-cases/employee.use-case.js";
-import { GenerationWorkspace } from "../domain/schedule/generation-workspace.js";
-import { ScheduleRepairEngine } from "../domain/schedule/schedule-repair-engine.js";
+import { GenerationWorkspace } from "../domain/schedule/_legacy/generation-workspace.js";
 import { buildShiftRestrictionMap } from "../infrastructure/mappers/generation-input.mapper.js";
 import { dedupeIsoDates } from "../domain/employee/restrictions.js";
 import { EmployeeRepository } from "../infrastructure/repositories/employee.repository.js";
@@ -87,7 +86,17 @@ describe("EmployeeUseCase — restrições", () => {
   });
 
   it("editar restrições repassa ao repositório", async () => {
-    findById.mockResolvedValue({ id: "emp-1", type: "PAO", seniorityNumber: 1 } as Employee);
+    findById.mockResolvedValue({
+      id: "emp-1",
+      type: "PAO",
+      seniorityNumber: 1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      role: rolePao,
+      flightRestrictions: [],
+      shiftRestrictions: [],
+      preferredShifts: [],
+    } as Employee);
     update.mockResolvedValue({
       id: "emp-1",
       name: "PAO Test",
@@ -128,19 +137,6 @@ describe("Motor — restrição de turno", () => {
     ws.applyHardBlocks();
     expect(ws.tryAssignShift(paoUuid(0), "2026-06-10", "T8")).toBe(false);
     expect(ws.tryAssignShift(paoUuid(0), "2026-06-10", "T6")).toBe(true);
-  });
-
-  it("repair engine não viola turno restrito", () => {
-    const input = minimalPaoInput(3);
-    input.shiftRestrictions = buildShiftRestrictionMap(input.employees, [
-      { employeeUuid: paoUuid(0), shiftCode: "T6" },
-    ]);
-    const ws = new GenerationWorkspace(input);
-    ws.applyHardBlocks();
-    ws.tryAssignShift(paoUuid(1), "2026-06-10", "T7");
-    ws.tryAssignShift(paoUuid(2), "2026-06-10", "T8");
-    new ScheduleRepairEngine().repair(ws, []);
-    expect(ws.toAssignments().some((a) => a.employeeUuid === paoUuid(0) && a.shiftCode === "T6")).toBe(false);
   });
 });
 

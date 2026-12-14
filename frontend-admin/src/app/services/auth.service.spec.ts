@@ -25,6 +25,10 @@ describe('AuthService', () => {
 
   it('login persiste token e usuário', () => {
     service.login('admin@escala.local', 'changeme').subscribe((res) => {
+      if (!('user' in res)) {
+        fail('O login de administrador não deveria exigir desafio MFA neste cenário.');
+        return;
+      }
       expect(res.user.role).toBe('ADMIN');
       expect(service.isAuthenticated()).toBeTrue();
     });

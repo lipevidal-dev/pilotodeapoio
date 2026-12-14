@@ -1,0 +1,36 @@
+.dialog-date {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--gol-gray-medium);
+}
+
+.dialog-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--gol-gray-medium);
+  line-height: 1.45;
+}
+
+.pending-box {
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+
+.pending-title {
+  margin: 0 0 0.35rem;
+  font-weight: 600;
+  color: var(--gol-orange-dark);
+
+  i {
+    margin-right: 0.35rem;
+  }
+}
+
+.pending-type {
+  margin: 0 0 0.65rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--gol-gray-dark);
+}

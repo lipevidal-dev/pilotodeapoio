@@ -89,7 +89,8 @@ function rowsFromMotorPref(
   return { preferred, restricted };
 }
 
-/** Preferências do motor sobrescrevem cadastro do funcionário quando configuradas. */
+/** Preferências do motor sobrescrevem cadastro só quando preferredShiftId está definido.
+ * preferredShiftId null NÃO apaga preferência do cadastro/portal — só aplica restrições/FCF. */
 export function applyMotorEmployeeShiftPrefs(params: {
   preferredShiftRows: PreferredShiftRow[];
   shiftRestrictionRows: ShiftRestrictionRow[];
@@ -107,12 +108,18 @@ export function applyMotorEmployeeShiftPrefs(params: {
     };
   }
 
-  const overridden = new Set(Object.keys(motorPrefs));
+  const preferredOverrideUuids = new Set(
+    Object.entries(motorPrefs)
+      .filter(([, pref]) => pref.preferredShiftId != null && pref.preferredShiftId !== "")
+      .map(([uuid]) => uuid),
+  );
+  const restrictionOverrideUuids = new Set(Object.keys(motorPrefs));
+
   const preferredShiftRows = params.preferredShiftRows.filter(
-    (r) => !overridden.has(r.employeeUuid),
+    (r) => !preferredOverrideUuids.has(r.employeeUuid),
   );
   const shiftRestrictionRows = params.shiftRestrictionRows.filter(
-    (r) => !overridden.has(r.employeeUuid),
+    (r) => !restrictionOverrideUuids.has(r.employeeUuid),
   );
 
   for (const [employeeUuid, pref] of Object.entries(motorPrefs)) {

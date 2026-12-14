@@ -31,21 +31,38 @@
 :host ::ng-deep .login-card {
   border-radius: 14px !important;
   box-shadow: 0 12px 40px rgba(45, 45, 45, 0.12) !important;
+  overflow: visible !important;
+
+  .p-card-body,
+  .p-card-content {
+    overflow: visible !important;
+  }
 
   .p-card-body {
-    padding: 2rem 2rem 1.5rem !important;
+    padding: 2.4rem 2rem 1.5rem !important;
   }
 }
 
 .login-brand {
   text-align: center;
   margin-bottom: 1.75rem;
+  overflow: visible;
+  padding-top: 2.1rem;
+}
+
+.login-logo-wrap {
+  position: relative;
+  width: min(100%, 140px);
+  aspect-ratio: 1;
+  margin: 0 auto 1rem;
+  overflow: visible;
 }
 
 .login-logo {
-  width: min(100%, 220px);
+  width: 100%;
   height: auto;
-  margin: 0 auto 1rem;
+  aspect-ratio: 1;
+  object-fit: contain;
   display: block;
 }
 
@@ -55,12 +72,6 @@
   font-weight: 700;
   color: var(--gol-gray-dark);
   letter-spacing: -0.02em;
-}
-
-.login-subtitle {
-  margin: 0;
-  font-size: 0.88rem;
-  color: var(--gol-gray-medium);
 }
 
 .login-form {
@@ -83,6 +94,46 @@
   }
 }
 
+.field--mfa {
+  align-items: center;
+  text-align: center;
+
+  label {
+    width: 100%;
+    text-align: center;
+  }
+
+  small {
+    width: 100%;
+  }
+}
+
+:host ::ng-deep .mfa-code-input.p-inputtext {
+  width: min(100%, 280px);
+  padding: 0.65rem 0.25rem 0.45rem;
+  border: 0 !important;
+  border-bottom: 2px solid var(--gol-gray-medium) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--gol-orange) !important;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  text-align: center;
+  caret-color: var(--gol-orange);
+
+  &::placeholder {
+    color: #a7adb5;
+    font-weight: 400;
+    opacity: 1;
+  }
+
+  &:focus {
+    border-bottom-color: var(--gol-orange) !important;
+  }
+}
+
 :host ::ng-deep .login-submit .p-button {
   width: 100%;
   justify-content: center;
@@ -91,12 +142,4 @@
 
 :host ::ng-deep .login-error {
   margin-bottom: 1rem;
-}
-
-.login-footnote {
-  margin: 1.25rem 0 0;
-  font-size: 0.72rem;
-  color: var(--gol-gray-medium);
-  text-align: center;
-  line-height: 1.45;
 }

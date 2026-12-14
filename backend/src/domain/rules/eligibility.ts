@@ -179,7 +179,8 @@ export function canWork(
   }
 
   const rest = has12hRest(empId, workDay, effectiveCode, planned, shiftMap);
-  if (!rest.ok && !coverageEmergency) {
+  // 12h é inviolável — nunca bypass por cobertura residual.
+  if (!rest.ok) {
     return { ok: false, reason: rest.reason };
   }
 
@@ -211,19 +212,23 @@ export function canWork(
     }
   }
 
+  // SIMULADOR/VOO/ND/CURSO etc. contam na 6x1 — usa continuityBlocked ou o próprio mapa blocked.
+  const blockedForContinuity = options.continuityBlocked ?? blocked;
+
   if (isApaoShift && cargo === "APAO") {
     const maxConsec = maxConsecutiveWork ?? 6;
-    if (consecutiveWorkCount(empId, workDay, planned, options.continuityBlocked) >= maxConsec) {
+    if (consecutiveWorkCount(empId, workDay, planned, blockedForContinuity) >= maxConsec) {
       return { ok: false, reason: "APAO precisa folgar após 6 dias consecutivos" };
     }
   }
 
-  if (cargo !== "PAO FCF" && !coverageEmergency) {
+  // Máx. 6 dias consecutivos é inviolável — nunca bypass por cobertura residual.
+  if (cargo !== "PAO FCF") {
     const maxConsec = maxConsecutiveWork ?? 6;
-    if (consecutiveWorkCount(empId, workDay, planned, options.continuityBlocked) >= maxConsec) {
+    if (consecutiveWorkCount(empId, workDay, planned, blockedForContinuity) >= maxConsec) {
       return { ok: false, reason: "mais de 6 dias consecutivos" };
     }
-    if (effectiveCode === "T8" && t8PreviousCount(empId, workDay, planned) >= 2) {
+    if (effectiveCode === "T8" && t8PreviousCount(empId, workDay, planned) >= 2 && !coverageEmergency) {
       return { ok: false, reason: "T8 após 2 dias consecutivos" };
     }
   }

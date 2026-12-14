@@ -54,8 +54,8 @@ describe('EmployeesComponent — preferência de turno e FCF', () => {
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
     expect(html.textContent).toContain('Não alocar voos');
-    expect(html.textContent).not.toContain('Preferência de turno');
-    expect(html.textContent).not.toContain('Preferência principal de turno');
+    expect(html.textContent).toContain('Preferência de turno');
+    expect(html.textContent).toContain('Turno preferencial');
     expect(html.textContent).toContain('Cargo FCF');
     expect(html.textContent).toContain('Motor de Escala');
     expect(html.textContent).not.toContain('Alocações FCF');

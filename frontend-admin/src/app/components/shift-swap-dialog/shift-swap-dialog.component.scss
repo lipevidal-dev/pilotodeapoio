@@ -1,0 +1,70 @@
+.dialog-date {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--gol-gray-medium, #6b7280);
+}
+
+.swap-box {
+  padding: 0.85rem;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  margin-bottom: 0.85rem;
+}
+
+.swap-title {
+  margin: 0 0 0.45rem;
+  font-weight: 700;
+  color: #991b1b;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.swap-line {
+  margin: 0 0 0.45rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: #1f2937;
+}
+
+.swap-parties {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.swap-code {
+  color: #991b1b;
+  font-variant-numeric: tabular-nums;
+}
+
+.swap-role {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #6b7280;
+}
+
+.swap-dates {
+  width: 100%;
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+  color: #6b7280;
+  font-weight: 500;
+}
+
+.dialog-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #6b7280;
+  line-height: 1.4;
+}
+
+.notes-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+  color: #374151;
+}

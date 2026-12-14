@@ -1,4 +1,4 @@
-import { Component, input, OnDestroy, signal } from '@angular/core';
+import { Component, computed, input, OnDestroy, signal } from '@angular/core';
 import { cellKindClass } from '../../utils/schedule-cell.mapper';
 import type { ScheduleCellData } from '../../models/schedule-grid.models';
 
@@ -15,13 +15,20 @@ export class ScheduleCellComponent implements OnDestroy {
 
   readonly hoverVisible = signal(false);
 
+  /** Índice de cor do par de troca pendente. Seleção local usa box próprio. */
+  readonly swapColorIndex = computed(() => {
+    const c = this.cell();
+    if (c.shiftSwap) return c.shiftSwap.colorIndex ?? 0;
+    return null;
+  });
+
   private hoverTimer: ReturnType<typeof setTimeout> | null = null;
   /** Bloqueia popup até o mouse sair da célula (após clique/arraste). */
   private hoverSuppressed = false;
 
   cssClass(): string {
     const c = this.cell();
-    return cellKindClass(c.kind, c.display);
+    return cellKindClass(c.kind, c.display, c.requestPending, c.vacationColorIndex);
   }
 
   hasHoverDetail(): boolean {

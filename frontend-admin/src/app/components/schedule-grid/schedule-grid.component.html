@@ -11,22 +11,40 @@
   </div>
 }
 
-<div id="schedule-grid-export-area" class="schedule-grid-export-area">
+@if (hideSummaryToolbar()) {
+  <div class="summary-toolbar summary-toolbar--external">
+    <p-button
+      [label]="summaryToggleLabel()"
+      [icon]="summaryVisible() ? 'pi pi-eye-slash' : 'pi pi-eye'"
+      severity="secondary"
+      size="small"
+      [text]="true"
+      (onClick)="toggleSummary()"
+    />
+  </div>
+}
+
+<div id="schedule-grid-export-area" class="schedule-grid-export-area" #exportArea>
 @if (showLegend()) {
   <div class="grid-legend-row">
     <app-schedule-legend class="grid-legend" />
-    @if (hideSummaryToolbar()) {
-      <p-button
-        [label]="summaryToggleLabel()"
-        [icon]="summaryVisible() ? 'pi pi-eye-slash' : 'pi pi-eye'"
-        severity="secondary"
-        size="small"
-        [text]="true"
-        styleClass="legend-summary-toggle"
-        (onClick)="toggleSummary()"
-      />
-    }
   </div>
+}
+
+@if (hasPreviousContext()) {
+  <button
+    type="button"
+    class="prev-days-toggle"
+    data-html2canvas-ignore="true"
+    [class.prev-days-toggle--collapsed]="previousDaysCollapsed()"
+    [style.left]="previousDaysToggleLeft()"
+    (click)="togglePreviousDays()"
+    [attr.aria-expanded]="!previousDaysCollapsed()"
+    [attr.aria-label]="previousDaysToggleLabel()"
+    [title]="previousDaysToggleLabel()"
+  >
+    <i [class]="previousDaysCollapsed() ? 'pi pi-chevron-right' : 'pi pi-chevron-left'" aria-hidden="true"></i>
+  </button>
 }
 
 <div
@@ -36,6 +54,7 @@
   [class.request-grid]="requestMode()"
   [class.has-summary]="summaryVisible()"
   [class.preview-unpublished]="previewUnpublished()"
+  (scroll)="syncPreviousDaysToggle()"
   (selectstart)="$event.preventDefault()"
   (mouseleave)="clearHoverCross()"
 >
@@ -44,8 +63,13 @@
       <thead>
         <tr>
           <th class="col-employee sticky-col">Funcionário</th>
+          @for (day of previousDays(); track day.day) {
+            <th class="col-day previous-month-cell" data-html2canvas-ignore="true" title="Escala realizada do mês anterior — somente leitura">
+              <div class="day-head-stack"><span class="day-num">{{ day.day }}/{{ previousGrid()!.month }}</span><span class="day-wd">{{ day.weekday }}</span></div>
+            </th>
+          }
           @for (day of grid().dayNumbers; track day; let i = $index) {
-            <th class="col-day" [class.col-weekend]="isWeekend(i)" [class.col-crosshair]="isColumnHovered(i)">
+            <th class="col-day" [attr.data-month-start]="i === 0 ? '' : null" [class.col-weekend]="isWeekend(i)" [class.col-crosshair]="isColumnHovered(i)">
               <div class="day-head-stack">
                 @if (showCoverageGaps() && hasCoverageGap(day)) {
                   <img
@@ -92,11 +116,23 @@
       </thead>
       <tbody>
         @for (group of grid().groups; track group.type) {
-          <tr class="group-row">
+          <tr class="group-row" [id]="group.type === 'CMTE' ? 'schedule-grid-cmte-group' : null">
             <td
               class="group-label sticky-col"
-              [attr.colspan]="grid().dayNumbers.length + 1 + (summaryVisible() ? summaryColCount : 0)"
+              [attr.colspan]="headerColspan()"
             >
+              @if (group.type === 'CMTE') {
+                <button
+                  type="button"
+                  class="cmte-group-toggle"
+                  (click)="toggleCmteVisibility()"
+                  [attr.aria-expanded]="showCmte()"
+                  aria-controls="schedule-grid-cmte-group"
+                  [title]="showCmte() ? 'Recolher comandantes' : 'Mostrar comandantes'"
+                >
+                  <i [class]="showCmte() ? 'pi pi-chevron-down' : 'pi pi-chevron-right'" aria-hidden="true"></i>
+                </button>
+              }
               {{ group.label }}
             </td>
           </tr>
@@ -107,8 +143,24 @@
                 [class.col-crosshair]="isRowHovered(row.employeeId)"
                 (mouseenter)="onRowMouseEnter(row.employeeId)"
               >
+                @if (row.isCmte) {
+                  <span class="cmte-insignia" title="Comandante" role="img" aria-label="Comandante">
+                    <span class="cmte-insignia-bar"></span>
+                    <span class="cmte-insignia-bar"></span>
+                    <span class="cmte-insignia-bar"></span>
+                    <span class="cmte-insignia-bar"></span>
+                  </span>
+                }
                 <span class="emp-name">{{ row.name }}</span>
+                @if (preferredShifts()?.get(row.employeeId); as preference) {
+                  <span class="emp-pref" data-html2canvas-ignore="true" title="Turno preferido neste mês"> ({{ preference }})</span>
+                }
               </td>
+              @for (day of previousDays(); track day.day) {
+                <td class="col-day previous-month-cell" data-html2canvas-ignore="true" title="Mês anterior — somente leitura">
+                  <app-schedule-cell [cell]="previousCell(row.employeeId, day.index)" />
+                </td>
+              }
               @for (cell of row.cells; track $index; let i = $index) {
                 <td
                   class="col-day"
@@ -135,6 +187,9 @@
                   (drop)="onDrop($event, row.employeeId, grid().dayNumbers[i])"
                 >
                   <app-schedule-cell [cell]="cell" />
+                  @for (cursor of remoteCursorsAt(row.employeeId, grid().dayNumbers[i]); track cursor.id) {
+                    <span class="remote-cursor" [style.--remote-cursor-color]="cursor.color" aria-hidden="true"></span>
+                  }
                 </td>
               }
               @if (summaryVisible()) {

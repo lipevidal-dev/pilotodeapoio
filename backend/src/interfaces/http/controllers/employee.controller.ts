@@ -5,6 +5,8 @@ import {
   EmployeeDuplicatePreferredShiftError,
   EmployeeFcfConfigInvalidError,
   EmployeeFcfShiftNotFoundError,
+  EmployeePortalLoginInUseError,
+  EmployeePortalPasswordRequiredError,
   EmployeePreferredShiftNotFoundError,
   EmployeeShiftPreferenceConflictError,
 } from "../../../application/errors/employee.errors.js";
@@ -14,6 +16,28 @@ import {
   UnsupportedMotorRoleError,
 } from "../../../application/errors/role.errors.js";
 import { createEmployeeSchema, updateEmployeeSchema } from "../dto/employee.dto.js";
+import { employeeMonthlyShiftPreferenceRepo } from "../../../infrastructure/repositories/employee-monthly-shift-preference.repository.js";
+
+export async function listEmployeeMonthlyShiftPreferencesController(
+  req: FastifyRequest<{ Params: { year: string; month: string } }>,
+  reply: FastifyReply,
+) {
+  const year = Number(req.params.year);
+  const month = Number(req.params.month);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
+    return reply.status(400).send({ error: "Ano/mês inválido" });
+  }
+  const rows = await employeeMonthlyShiftPreferenceRepo.findByMonth(year, month);
+  return reply.send({
+    year,
+    month,
+    preferences: rows.map((row) => ({
+      employeeId: row.employeeId,
+      shiftId: row.shiftId,
+      shiftCode: row.shift.code.toUpperCase(),
+    })),
+  });
+}
 
 export async function listEmployeesController(_req: FastifyRequest, reply: FastifyReply) {
   const data = await employeeUseCase.list();
@@ -49,7 +73,9 @@ export async function createEmployeeController(req: FastifyRequest, reply: Fasti
       err instanceof EmployeePreferredShiftNotFoundError ||
       err instanceof EmployeeDuplicatePreferredShiftError ||
       err instanceof EmployeeFcfConfigInvalidError ||
-      err instanceof EmployeeFcfShiftNotFoundError
+      err instanceof EmployeeFcfShiftNotFoundError ||
+      err instanceof EmployeePortalLoginInUseError ||
+      err instanceof EmployeePortalPasswordRequiredError
     ) {
       return reply.status(400).send({ error: err.message, code: err.code });
     }
@@ -83,7 +109,9 @@ export async function updateEmployeeController(
       err instanceof EmployeePreferredShiftNotFoundError ||
       err instanceof EmployeeDuplicatePreferredShiftError ||
       err instanceof EmployeeFcfConfigInvalidError ||
-      err instanceof EmployeeFcfShiftNotFoundError
+      err instanceof EmployeeFcfShiftNotFoundError ||
+      err instanceof EmployeePortalLoginInUseError ||
+      err instanceof EmployeePortalPasswordRequiredError
     ) {
       return reply.status(400).send({ error: err.message, code: err.code });
     }

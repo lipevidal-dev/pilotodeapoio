@@ -1,6 +1,12 @@
 <h1 class="page-title">{{ config.title }}</h1>
 <p class="page-subtitle">{{ config.subtitle }}</p>
 
+<app-portal-pending-requests-card
+  [types]="pendingTypes"
+  [filterEmployeeId]="filterEmployeeId()"
+  (decided)="load()"
+/>
+
 <p-card styleClass="gol-card-accent">
   <div class="filter-bar">
     <div class="field-group">
@@ -51,11 +57,14 @@
       <colgroup>
         <col />
         <col />
+        @if (isSimulatorCadastro) {
+          <col />
+        }
         <col />
         <col />
         <col />
         <col style="width: 3rem" />
-        <col style="width: 3rem" />
+        <col />
       </colgroup>
     </ng-template>
     <ng-template pTemplate="header">
@@ -69,7 +78,7 @@
         <th>Mês ref.</th>
         <th>Observação</th>
         <th class="col-selection"><p-tableHeaderCheckbox /></th>
-        <th class="col-actions"></th>
+        <th class="actions-header">Ações</th>
       </tr>
     </ng-template>
     <ng-template pTemplate="body" let-row>
@@ -83,7 +92,7 @@
         <td>{{ row.scheduleMonth?.month }}/{{ row.scheduleMonth?.year }}</td>
         <td>{{ row.notes ?? '—' }}</td>
         <td class="col-selection"><p-tableCheckbox [value]="row" /></td>
-        <td class="col-actions">
+        <td class="actions-cell">
           <p-button icon="pi pi-pencil" severity="secondary" [text]="true" (onClick)="openEdit(row)" />
           <p-button icon="pi pi-trash" severity="danger" [text]="true" (onClick)="confirmDelete(row)" />
         </td>

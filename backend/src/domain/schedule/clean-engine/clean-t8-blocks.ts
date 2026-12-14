@@ -736,4 +736,5 @@ export function removeIsolatedT8ForPreferredPaos(ws: CleanWorkspace): void {
       });
     }
   }
+  ws.scrubOrphanNdAllocations();
 }

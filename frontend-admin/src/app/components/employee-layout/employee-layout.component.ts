@@ -1,12 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
-
-interface NavItem {
-  label: string;
-  icon: string;
-  route: string;
-}
+import { BRAND_LOGO_ALT, BRAND_LOGO_SRC } from '../../core/brand';
+import { ViewportService } from '../../core/viewport.service';
+import { RealtimeUpdatesService } from '../../services/realtime-updates.service';
 
 @Component({
   selector: 'app-employee-layout',
@@ -15,17 +12,23 @@ interface NavItem {
   templateUrl: './employee-layout.component.html',
   styleUrl: './employee-layout.component.scss',
 })
-export class EmployeeLayoutComponent {
+export class EmployeeLayoutComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
+  private readonly viewport = inject(ViewportService);
+  private readonly realtime = inject(RealtimeUpdatesService);
 
   readonly userName = () => this.auth.user()?.name ?? 'Colaborador';
+  readonly brandLogoSrc = BRAND_LOGO_SRC;
+  readonly brandLogoAlt = BRAND_LOGO_ALT;
+  readonly isMobile = this.viewport.isMobile;
 
-  readonly navItems: NavItem[] = [
-    { label: 'Minha Escala', icon: 'pi pi-calendar', route: '/portal/escala' },
-    { label: 'Solicitar Folga', icon: 'pi pi-calendar-minus', route: '/portal/folga' },
-    { label: 'Meu Perfil', icon: 'pi pi-user', route: '/portal/perfil' },
-    { label: 'Notificações', icon: 'pi pi-bell', route: '/portal/notificacoes' },
-  ];
+  ngOnInit(): void {
+    this.realtime.start();
+  }
+
+  ngOnDestroy(): void {
+    this.realtime.stop();
+  }
 
   logout(): void {
     this.auth.logout();

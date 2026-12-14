@@ -4,46 +4,39 @@
 
 <div class="portal-page" [class.portal-page--mobile]="isMobile()">
 
-  <div class="escala-page-head escala-page-head--portal">
-    @if (!isMobile()) {
-      <div class="escala-page-head__text">
-        <span class="portal-schedule-head__eyebrow">{{ pageEyebrow() }}</span>
-        <div class="portal-schedule-head__row">
-          <h1 class="portal-schedule-head__title">{{ periodLabel() }}</h1>
-          @if (scheduleData(); as sd) {
-            <span class="status-chip" [class.status-chip--published]="isPublished()">
-              {{ isPublished() ? 'Publicada' : 'Aguardando publicação' }}
-            </span>
-          }
-        </div>
-      </div>
-    }
+  @if (highlightSwapId() && isExecutedView()) {
+    <p-message
+      severity="info"
+      text="Dias dessa troca estão grifados em vermelho. Clique de novo no turno para sair."
+    />
+  }
 
-    <nav class="escala-view-tabs" aria-label="Tipo de escala">
-      <button
-        type="button"
-        class="escala-view-tab"
-        [class.escala-view-tab--active]="scheduleView() === 'planned'"
-        (click)="setScheduleView('planned')"
-      >
-        <i class="pi pi-calendar" aria-hidden="true"></i>
-        <span>Planejada</span>
-      </button>
-      @if (isPublished()) {
+  <p-card id="escala-print-root" styleClass="grid-card gol-card-accent">
+
+    <ng-template #escalaViewTabs>
+      <nav class="escala-view-tabs escala-view-tabs--toolbar" aria-label="Tipo de escala">
         <button
           type="button"
           class="escala-view-tab"
-          [class.escala-view-tab--active]="scheduleView() === 'executed'"
-          (click)="setScheduleView('executed')"
+          [class.escala-view-tab--active]="scheduleView() === 'planned'"
+          (click)="setScheduleView('planned')"
         >
-          <i class="pi pi-check-circle" aria-hidden="true"></i>
-          <span>Realizada</span>
+          <i class="pi pi-calendar" aria-hidden="true"></i>
+          <span>Planejada</span>
         </button>
-      }
-    </nav>
-  </div>
-
-  <p-card id="escala-print-root" styleClass="grid-card gol-card-accent">
+        @if (isPublished()) {
+          <button
+            type="button"
+            class="escala-view-tab"
+            [class.escala-view-tab--active]="scheduleView() === 'executed'"
+            (click)="setScheduleView('executed')"
+          >
+            <i class="pi pi-check-circle" aria-hidden="true"></i>
+            <span>Realizada</span>
+          </button>
+        }
+      </nav>
+    </ng-template>
 
     @if (isMobile()) {
 
@@ -114,6 +107,7 @@
         </div>
 
 
+        <ng-container *ngTemplateOutlet="escalaViewTabs" />
 
         <div class="portal-schedule-bar__actions">
 
@@ -165,6 +159,8 @@
 
       <div class="portal-schedule-bar">
 
+        <span class="portal-schedule-bar__month">{{ periodLabel() }}</span>
+
         <div class="portal-schedule-bar__nav">
 
           <p-button icon="pi pi-chevron-left" severity="secondary" (onClick)="prevMonth()" title="Mês anterior" />
@@ -181,6 +177,8 @@
             title="Recarregar"
           />
         </div>
+
+        <ng-container *ngTemplateOutlet="escalaViewTabs" />
 
         <p-button
           class="portal-schedule-bar__save"
@@ -239,12 +237,6 @@
             <app-schedule-legend class="legend--mobile grid-legend" />
 
           <div class="mobile-calendar">
-
-            @if (isExecutedView()) {
-              <p class="mobile-swap-hint">
-                Para trocar, selecione seu turno, ND ou dia em branco. Depois toque em “Ver Todos” e escolha o dia do colega.
-              </p>
-            }
 
             <div class="mobile-calendar__weekdays">
 
@@ -384,6 +376,41 @@
 }
 
 
+
+@if (actionChoice(); as choice) {
+  <div class="portal-action-choice" role="dialog" aria-label="Escolha da ação">
+    <span>
+      @if (swapPick().ownDays.length > 1) {
+        O que deseja fazer com os dias {{ swapPick().ownDays.join(', ') }}/{{ monthSig() }}?
+      } @else {
+        O que deseja fazer com {{ choice.day }}/{{ monthSig() }}?
+      }
+    </span>
+    <p-button label="Solicitar pré-alocação" icon="pi pi-send" (onClick)="requestPreallocationFromChoice()" />
+    <p-button label="Trocar turno" icon="pi pi-arrow-right-arrow-left" severity="secondary" (onClick)="continueSwapFromChoice()" />
+    <p-button label="Cancelar" [text]="true" severity="secondary" (onClick)="actionChoice.set(null)" />
+  </div>
+}
+
+@if (isExecutedView() && swapSelectionActive() && !actionChoice()) {
+  <div class="mobile-selection-bar portal-swap-bar">
+    <span>{{ swapBarHint() }}</span>
+    @if (isMobile() && !mobileTeamView() && swapPhase() !== 'self') {
+      <p-button label="Ver equipe" icon="pi pi-users" size="small" severity="secondary" (onClick)="continueSwapFromChoice()" />
+    }
+    @if (isApao() && swapPhase() !== 'self' && swapPick().ownDays.length > 0) {
+      <p-button label="Realocar" icon="pi pi-arrows-h" size="small" severity="secondary" (onClick)="startSelfSwapFromBar()" />
+    }
+    <p-button
+      [label]="canOfferSelfSwap() ? 'Confirmar realocação' : 'Ofertar troca'"
+      icon="pi pi-sync"
+      size="small"
+      [disabled]="!canOfferPeerSwap() && !canOfferSelfSwap()"
+      (onClick)="confirmSwapFromBar()"
+    />
+    <p-button label="Cancelar" icon="pi pi-times" size="small" severity="secondary" (onClick)="clearSwapPick()" />
+  </div>
+}
 
 <app-portal-request-dialog
   [visible]="requestDialogVisible()"

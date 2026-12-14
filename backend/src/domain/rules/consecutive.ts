@@ -13,6 +13,7 @@ import { shiftStartEnd } from "./time.js";
 /** Labels de pré-alocação que contam como dia trabalhado na continuidade 6x1. */
 const PRODUCTIVE_WORK_ALLOC_LABELS = new Set([
   "ND",
+  "ND CONTINUIDADE",
   "VOO",
   "SIMULADOR",
   "CURSO",

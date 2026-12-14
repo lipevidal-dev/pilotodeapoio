@@ -6,10 +6,8 @@ import {
   EmployeeDuplicatePreferredShiftError,
   EmployeeShiftPreferenceConflictError,
 } from "../application/errors/employee.errors.js";
-import { calculateOperationalDemand } from "../domain/schedule/demand-planning-demand.js";
-import { GenerationWorkspace } from "../domain/schedule/generation-workspace.js";
-import { allocateParallelShifts } from "../domain/schedule/real-schedule-parallel.js";
-import { buildEmployeeDiagnostics } from "../domain/schedule/real-schedule-employee-diagnostics.js";
+import { calculateOperationalDemand } from "../domain/schedule/_legacy/demand-planning-demand.js";
+import { GenerationWorkspace } from "../domain/schedule/_legacy/generation-workspace.js";
 import {
   buildManualEditValidationContext,
   validateManualSet,
@@ -111,8 +109,10 @@ describe("Shift coverageType", () => {
 
 describe("Employee preferred shifts", () => {
   const create = vi.fn();
+  const findById = vi.fn();
   const empRepo = {
     create,
+    findById,
   } as unknown as EmployeeRepository;
   const roleRepo = {
     findById: vi.fn().mockResolvedValue(rolePao),
@@ -125,7 +125,7 @@ describe("Employee preferred shifts", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    create.mockResolvedValue({
+    const row = {
       id: "emp-1",
       name: "PAO Test",
       type: "PAO",
@@ -139,7 +139,9 @@ describe("Employee preferred shifts", () => {
       flightRestrictions: [],
       shiftRestrictions: [],
       preferredShifts: [],
-    });
+    };
+    create.mockResolvedValue(row);
+    findById.mockResolvedValue(row);
   });
 
   it("4. criar funcionário com preferredShiftIds", async () => {
@@ -216,32 +218,6 @@ describe("Motor — turnos paralelos T9", () => {
     expect(ws.toAssignments().some((a) => a.shiftCode === "T9")).toBe(false);
   });
 
-  it("10. motor aloca T9 apenas para funcionário com preferência", () => {
-    const input = inputWithT9Preference();
-    const ws = new GenerationWorkspace(input);
-    ws.applyHardBlocks();
-    allocateParallelShifts(ws);
-    const t9Assignments = ws.toAssignments().filter((a) => a.shiftCode === "T9");
-    expect(t9Assignments.length).toBeGreaterThan(0);
-    expect(t9Assignments.every((a) => a.employeeUuid === paoUuid(0))).toBe(true);
-    expect(ws.tryAssignShift(paoUuid(1), "2026-06-05", "T9")).toBe(false);
-  });
-
-  it("10b. PAO preferência exclusiva T9 não recebe T8 e recebe T9 após etapa paralela", async () => {
-    const { allocateT8BlocksStrict } = await import("../domain/schedule/real-schedule-t8.js");
-    const input = inputWithT9Preference();
-    const ws = new GenerationWorkspace(input);
-    ws.applyHardBlocks();
-    ws.initRateioContext();
-    allocateT8BlocksStrict(ws);
-    allocateParallelShifts(ws);
-    const uuid = paoUuid(0);
-    const t9 = ws.toAssignments().filter((a) => a.employeeUuid === uuid && a.shiftCode === "T9");
-    const t8 = ws.toAssignments().filter((a) => a.employeeUuid === uuid && a.shiftCode === "T8");
-    expect(t8).toHaveLength(0);
-    expect(t9.length).toBeGreaterThan(0);
-  });
-
   it("11. T9 pode coexistir com T6 de outro funcionário no mesmo dia", () => {
     const input = inputWithT9Preference();
     const ws = new GenerationWorkspace(input);
@@ -260,7 +236,7 @@ describe("Motor — turnos paralelos T9", () => {
     expect(ws.tryAssignShift(paoUuid(0), day, "T9")).toBe(false);
   });
 
-  it("13/14. manual edit respeita T9 PARALLEL e bloqueia sem preferência", () => {
+  it("13/14. manual edit permite T9 PARALLEL sem exigir preferência", () => {
     const employees = [
       { id: paoUuid(0), name: "PAO 1", role: "PAO", seniorityNumber: 1 },
       { id: paoUuid(1), name: "PAO 2", role: "PAO", seniorityNumber: 2 },
@@ -305,20 +281,8 @@ describe("Motor — turnos paralelos T9", () => {
     });
     const day = "2026-06-12";
     const allowed = validateManualSet(v, { employeeId: paoUuid(0), date: day }, "T9");
-    expect(allowed.some((c) => c.code === "PARALLEL_SHIFT_NOT_PREFERRED")).toBe(false);
-    const blocked = validateManualSet(v, { employeeId: paoUuid(1), date: day }, "T9");
-    expect(blocked.some((c) => c.code === "PARALLEL_SHIFT_NOT_PREFERRED")).toBe(true);
-  });
-
-  it("15. diagnóstico mostra preferredShiftCodes e parallelShiftCount", () => {
-    const input = inputWithT9Preference();
-    const ws = new GenerationWorkspace(input);
-    ws.applyHardBlocks();
-    allocateParallelShifts(ws);
-    const diagnostics = buildEmployeeDiagnostics(ws);
-    const d0 = diagnostics.find((d) => d.employeeUuid === paoUuid(0));
-    expect(d0?.preferredShiftCodes).toContain("T9");
-    expect(d0?.preferredParallelShiftCodes).toContain("T9");
-    expect(d0?.parallelShiftCount).toBeGreaterThan(0);
+    expect(allowed).toEqual([]);
+    const alsoAllowed = validateManualSet(v, { employeeId: paoUuid(1), date: day }, "T9");
+    expect(alsoAllowed).toEqual([]);
   });
 });

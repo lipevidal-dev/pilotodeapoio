@@ -109,7 +109,10 @@ describe("next-motor-employee-prefs", () => {
     ] as import("@prisma/client").Shift[];
 
     const result = applyMotorEmployeeShiftPrefs({
-      preferredShiftRows: [{ employeeUuid: "emp-a", shiftCode: "T6" }],
+      preferredShiftRows: [
+        { employeeUuid: "emp-a", shiftCode: "T6" },
+        { employeeUuid: "emp-b", shiftCode: "T7" },
+      ],
       shiftRestrictionRows: [{ employeeUuid: "emp-b", shiftCode: "T8" }],
       employeePrefs: {
         "emp-a": { preferredShiftId: "s-t8", restrictedShiftIds: [] },
@@ -118,7 +121,10 @@ describe("next-motor-employee-prefs", () => {
       shifts,
     });
 
-    expect(result.preferredShiftRows).toEqual([{ employeeUuid: "emp-a", shiftCode: "T8" }]);
+    expect(result.preferredShiftRows).toEqual([
+      { employeeUuid: "emp-b", shiftCode: "T7" },
+      { employeeUuid: "emp-a", shiftCode: "T8" },
+    ]);
     expect(result.shiftRestrictionRows).toEqual([{ employeeUuid: "emp-b", shiftCode: "T6" }]);
   });
 

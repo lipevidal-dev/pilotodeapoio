@@ -1,0 +1,91 @@
+<p-toast [position]="isMobile() ? 'top-center' : 'top-right'" />
+
+<div class="portal-page" [class.portal-page--mobile]="isMobile()">
+  <header class="portal-page__head">
+    <h1 class="page-title">Preferências de Turno</h1>
+    @if (!isMobile()) {
+      <p class="page-subtitle">
+        Escolha um turno preferido para cada mês. O motor de escala usa essa preferência na geração do período.
+      </p>
+    }
+  </header>
+<p-card styleClass="gol-card-accent">
+  <div class="prefs-toolbar">
+    <div class="nav-group">
+      <p-button icon="pi pi-chevron-left" severity="secondary" (onClick)="prevYear()" title="Ano anterior" />
+      <p-button label="Ano atual" icon="pi pi-calendar" severity="secondary" (onClick)="goCurrentYear()" />
+      <p-button icon="pi pi-chevron-right" severity="secondary" (onClick)="nextYear()" title="Próximo ano" />
+      <p-button
+        icon="pi pi-refresh"
+        severity="secondary"
+        [loading]="loading()"
+        (onClick)="load()"
+        title="Recarregar"
+      />
+    </div>
+
+    <div class="field-group">
+      <label class="field-label">Ano</label>
+      <p-inputNumber
+        [ngModel]="yearSig()"
+        (ngModelChange)="yearSig.set($event); load()"
+        [useGrouping]="false"
+        [min]="2020"
+        [max]="2100"
+      />
+    </div>
+  </div>
+
+  @if (loadError(); as error) {
+    <p-message severity="error" [text]="error" />
+  } @else if (loading()) {
+    <p class="loading-text">Carregando preferências…</p>
+  } @else {
+    @if (data(); as prefs) {
+      @if (prefs.availableShifts.length === 0) {
+        <p-message
+          severity="warn"
+          text="Nenhum turno disponível para o seu cargo. Contate o administrador."
+        />
+      } @else {
+        <p class="prefs-hint">
+          <i class="pi pi-info-circle"></i>
+          Escolha <strong>apenas 1 turno</strong> por mês. Clique no turno selecionado para remover.
+        </p>
+
+        <div class="months-grid">
+          @for (monthRow of prefs.months; track monthRow.month) {
+            <section class="month-card" [class.month-card--saving]="isMonthSaving(monthRow.month)">
+              <header class="month-card__header">
+                <h2>{{ monthLabel(monthRow.month) }}</h2>
+                @if (monthRow.shiftCode) {
+                  <span class="month-card__selected">{{ monthRow.shiftCode }}</span>
+                } @else {
+                  <span class="month-card__empty">Sem preferência</span>
+                }
+              </header>
+
+              <div class="shift-options" role="radiogroup" [attr.aria-label]="monthLabel(monthRow.month)">
+                @for (shift of prefs.availableShifts; track shift.id) {
+                  <button
+                    type="button"
+                    class="shift-option-btn"
+                    [class.shift-option-btn--selected]="isShiftSelected(monthRow, shift)"
+                    [disabled]="isMonthSaving(monthRow.month)"
+                    [attr.aria-checked]="isShiftSelected(monthRow, shift)"
+                    role="radio"
+                    (click)="onShiftClick(monthRow.month, shift)"
+                  >
+                    <span class="shift-option__code">{{ shift.code }}</span>
+                    <span class="shift-option__name">{{ shift.name }}</span>
+                  </button>
+                }
+              </div>
+            </section>
+          }
+        </div>
+      }
+    }
+  }
+</p-card>
+</div>

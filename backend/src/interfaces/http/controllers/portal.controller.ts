@@ -33,6 +33,7 @@ const portalRequestSchema = z.object({
     "CURSO",
     "CMA",
     "OUTRO",
+    "REUNIAO_ASSUNTOS",
     "FOLGA",
     "FS",
     "FA",

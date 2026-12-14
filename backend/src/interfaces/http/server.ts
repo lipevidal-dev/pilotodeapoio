@@ -1,6 +1,8 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import compress from "@fastify/compress";
 import { registerRoutes } from "./routes/index.js";
+import { registerRealtimeGateway } from "../websocket/realtime.gateway.js";
 
 export async function createHttpServer() {
   const app = Fastify({
@@ -17,7 +19,15 @@ export async function createHttpServer() {
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   });
 
+  // Gzip/Brotli no backend — o nginx do VPS faz proxy direto para :3333 sem gzip_proxied.
+  await app.register(compress, {
+    global: true,
+    threshold: 1024,
+    encodings: ["br", "gzip"],
+  });
+
   await registerRoutes(app);
+  await registerRealtimeGateway(app);
 
   return app;
 }

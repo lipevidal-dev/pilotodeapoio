@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "include": [
+    "src/app/components/schedule-grid/schedule-grid.component.spec.ts",
+    "src/app/pages/schedule/schedule.component.spec.ts",
+    "src/app/utils/schedule-grid-selection.util.spec.ts",
+    "src/app/utils/schedule-cell.mapper.spec.ts",
+    "src/app/services/schedule-export.service.spec.ts"
+  ]
+}

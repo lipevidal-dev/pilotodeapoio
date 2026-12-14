@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, ViewChild, computed, inject, signal } fro
 import { Subscription, concatMap, from, last } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { CardModule } from 'primeng/card';
 import { ButtonModule } from 'primeng/button';
@@ -12,7 +12,9 @@ import { MessageModule } from 'primeng/message';
 import { DividerModule } from 'primeng/divider';
 import { MessageService } from 'primeng/api';
 import { ScheduleService } from '../../services/schedule.service';
+import { EmployeeService } from '../../services/employee.service';
 import { ScheduleRefreshService } from '../../services/schedule-refresh.service';
+import { RealtimeUpdatesService, type RealtimeCursor } from '../../services/realtime-updates.service';
 import { ScheduleWorkspaceService } from '../../services/schedule-workspace.service';
 import { ScheduleExportService } from '../../services/schedule-export.service';
 import { NextMotorConfigService } from '../../services/next-motor-config.service';
@@ -22,6 +24,7 @@ import {
   type GridDeletionSelectionComplete,
   type GridMoveRequest,
   type GridSelectionComplete,
+  type ScheduleRemoteCursor,
 } from '../../components/schedule-grid/schedule-grid.component';
 import {
   ScheduleAllocationPopupComponent,
@@ -56,6 +59,7 @@ import { AirplaneIconComponent } from '../../components/icons/airplane-icon.comp
 import { extractManualEditConflictMessage } from '../../utils/manual-edit-error.util';
 import { groupContiguousDays, isoDateFromGrid } from '../../utils/schedule-grid-selection.util';
 import { buildScheduleGrid } from '../../utils/schedule-cell.mapper';
+import { baseShiftCode } from '../../utils/instruction-shift.util';
 import {
   computeGridAuditTotals,
   enrichGridAudit,
@@ -106,7 +110,18 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   @ViewChild('scheduleGrid') scheduleGrid?: ScheduleGridComponent;
 
   private readonly scheduleService = inject(ScheduleService);
+  private readonly employeeService = inject(EmployeeService);
+  private contextSubscriptions = new Subscription();
+  readonly previousGrid = signal<ScheduleGridData | null>(null);
+  readonly monthlyPreferences = signal<ReadonlyMap<string, string>>(new Map());
+  readonly remoteCursors = signal<ReadonlyArray<RealtimeCursor>>([]);
+  readonly visibleRemoteCursors = computed((): ReadonlyArray<ScheduleRemoteCursor> =>
+    this.remoteCursors().filter((cursor) => cursor.year === this.yearSig() && cursor.month === this.monthSig()),
+  );
+  readonly showPlanningContext = computed(() => !this.isExecutedView()
+    && !!this.scheduleData() && !['PUBLISHED', 'ARCHIVED'].includes(this.scheduleData()!.scheduleMonth.status));
   private readonly scheduleRefresh = inject(ScheduleRefreshService);
+  private readonly realtime = inject(RealtimeUpdatesService);
   private readonly workspace = inject(ScheduleWorkspaceService);
   private readonly exportService = inject(ScheduleExportService);
   private readonly nextMotorConfig = inject(NextMotorConfigService);
@@ -114,7 +129,12 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   private readonly portalService = inject(PortalService);
   private readonly shiftSwapService = inject(ShiftSwapService);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  readonly highlightSwapId = signal<string | null>(null);
   private refreshSub?: Subscription;
+  private realtimeSub?: Subscription;
+  private realtimeCursorSub?: Subscription;
+  private realtimeCursorClearSub?: Subscription;
 
   readonly yearSig = signal(this.workspace.year());
   readonly monthSig = signal(this.workspace.month());
@@ -155,6 +175,10 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   readonly swapDialogContext = signal<ShiftSwapDialogContext | null>(null);
   readonly processingSwap = signal(false);
   readonly summaryVisible = signal(false);
+  /** CMTEs ficam em grupo próprio e podem ser recolhidos sem alterar a escala. */
+  readonly showCmte = signal(true);
+  /** Turnos temporariamente ocultos pelos indicadores de cobertura PAO. */
+  readonly hiddenCoverageShifts = signal<ReadonlySet<'T6' | 'T7' | 'T8'>>(new Set());
   readonly exportingPdf = signal(false);
   readonly pdfDialogVisible = signal(false);
   readonly pdfExportScope = signal<SchedulePdfScope | null>(null);
@@ -179,16 +203,6 @@ export class ScheduleComponent implements OnInit, OnDestroy {
 
   readonly activeScheduleData = computed(() =>
     this.isExecutedView() ? this.executedScheduleData() : this.scheduleData(),
-  );
-
-  readonly pageTitle = computed(() =>
-    this.isExecutedView() ? 'Escala Realizada' : 'Escala Planejada',
-  );
-
-  readonly pageSubtitle = computed(() =>
-    this.isExecutedView()
-      ? 'Registro diário do que foi executado — ajustes manuais independentes da escala planejada'
-      : 'Grade mensal — navegar, gerar, editar e publicar',
   );
 
   readonly gridEditable = computed(() => {
@@ -277,6 +291,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
       shifts: data.shifts,
       // Troca de turno só aparece/age na escala realizada.
       shiftSwaps: this.isExecutedView() ? data.shiftSwaps : undefined,
+      highlightSwapId: this.isExecutedView() ? this.highlightSwapId() : null,
     });
   });
 
@@ -293,21 +308,66 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     const grid = this.rawGrid();
     if (!grid) return null;
     const enriched = enrichGridAudit(grid, this.auditViolations());
+    const withCmteVisibility = this.showCmte()
+      ? enriched
+      : {
+          ...enriched,
+          // Mantém o divisor CMTE para que a seta continue disponível ao reabrir.
+          groups: enriched.groups.map((group) =>
+            group.type === 'CMTE' ? { ...group, rows: [] } : group,
+          ),
+        };
     const scope = this.pdfExportScope();
-    if (!scope) return enriched;
-    return filterGridByPdfScope(enriched, scope, this.linkedEmployeeId());
+    const scoped = scope
+      ? filterGridByPdfScope(withCmteVisibility, scope, this.linkedEmployeeId())
+      : withCmteVisibility;
+    return this.filterGridByCoverageShift(scoped, this.hiddenCoverageShifts());
   });
+
+  toggleCoverageShiftFilter(shift: 'T6' | 'T7' | 'T8'): void {
+    this.hiddenCoverageShifts.update((hidden) => {
+      const next = new Set(hidden);
+      if (next.has(shift)) next.delete(shift);
+      else next.add(shift);
+      return next;
+    });
+  }
+
+  isCoverageShiftHidden(shift: 'T6' | 'T7' | 'T8'): boolean {
+    return this.hiddenCoverageShifts().has(shift);
+  }
+
+  private filterGridByCoverageShift(
+    grid: ScheduleGridData,
+    hiddenShifts: ReadonlySet<'T6' | 'T7' | 'T8'>,
+  ): ScheduleGridData {
+    if (hiddenShifts.size === 0) return grid;
+    return {
+      ...grid,
+      groups: grid.groups.map((group) => ({
+        ...group,
+        rows: group.rows.map((row) => ({
+          ...row,
+          cells: row.cells.map((cell) =>
+            hiddenShifts.has(baseShiftCode(cell.display) as 'T6' | 'T7' | 'T8')
+              ? { display: '', kind: 'empty' as const }
+              : cell,
+          ),
+        })),
+      })),
+    };
+  }
 
   readonly gridAuditTotals = computed((): GridAuditTotals | null => {
     if (this.isExecutedView()) return null;
-    const grid = this.displayGrid();
+    const raw = this.rawGrid();
     const data = this.scheduleData();
-    if (!grid) return null;
-    return computeGridAuditTotals(grid, data?.assignments ?? [], data?.employees ?? []);
+    if (!raw) return null;
+    return computeGridAuditTotals(enrichGridAudit(raw, this.auditViolations()), data?.assignments ?? [], data?.employees ?? []);
   });
 
   hasVisibleRows(grid: ScheduleGridData): boolean {
-    return grid.groups.some((g) => g.rows.length > 0);
+    return grid.groups.some((g) => g.rows.length > 0) || grid.groups.some((g) => g.type === 'CMTE');
   }
 
   generationRuleLabel = generationRuleLabel;
@@ -385,6 +445,10 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     }
   }
 
+  onCmteVisibilityChange(value: string): void {
+    this.showCmte.set(value !== 'hide');
+  }
+
   async confirmExcelExport(scope: SchedulePdfScope): Promise<void> {
     if (this.exportingPdf()) return;
     if (scope === 'mine' && !this.linkedEmployeeId()) {
@@ -405,11 +469,30 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.yearSig.set(this.workspace.year());
-    this.monthSig.set(this.workspace.month());
+    const params = this.route.snapshot.queryParamMap;
+    const year = Number(params.get('year'));
+    const month = Number(params.get('month'));
+    const swapId = params.get('swapId');
+    const view = params.get('view');
+    if (Number.isInteger(year) && year >= 2000) this.yearSig.set(year);
+    else this.yearSig.set(this.workspace.year());
+    if (Number.isInteger(month) && month >= 1 && month <= 12) this.monthSig.set(month);
+    else this.monthSig.set(this.workspace.month());
+    this.highlightSwapId.set(swapId);
+    if (view === 'executed') this.scheduleView.set('executed');
     this.loadScheduleView();
     this.loadNextMotorSummary();
     this.refreshSub = this.scheduleRefresh.changes$.subscribe(() => this.loadScheduleView());
+    this.realtimeSub = this.realtime.changes$.subscribe(() => {
+      if (this.manualEditing() || this.allocationPopupVisible() || this.deletePopupVisible()) return;
+      this.loadScheduleView();
+    });
+    this.realtimeCursorSub = this.realtime.cursors$.subscribe((cursor) => {
+      this.remoteCursors.update((all) => [...all.filter((item) => item.id !== cursor.id), cursor]);
+    });
+    this.realtimeCursorClearSub = this.realtime.cursorsCleared$.subscribe((id) => {
+      this.remoteCursors.update((all) => all.filter((cursor) => cursor.id !== id));
+    });
   }
 
   loadNextMotorSummary(): void {
@@ -439,7 +522,15 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.contextSubscriptions.unsubscribe();
     this.refreshSub?.unsubscribe();
+    this.realtimeSub?.unsubscribe();
+    this.realtimeCursorSub?.unsubscribe();
+    this.realtimeCursorClearSub?.unsubscribe();
+  }
+
+  onGridCellHovered(cursor: { employeeId: string; day: number }): void {
+    this.realtime.sendCursor(cursor.employeeId, cursor.day, this.yearSig(), this.monthSig());
   }
 
   generateWithNextMotor(preferencesOnly = false): void {
@@ -710,7 +801,8 @@ export class ScheduleComponent implements OnInit, OnDestroy {
       });
   }
 
-  onAllocationOption(option: ManualAllocationOption): void {
+  onAllocationOption(payload: { option: ManualAllocationOption; notes?: string; countsAsShift?: boolean }): void {
+    const option = payload.option;
     const selection = this.pendingSelection;
     const monthId = this.activeScheduleMonthId();
     if (!selection || !monthId) return;
@@ -734,6 +826,8 @@ export class ScheduleComponent implements OnInit, OnDestroy {
             endDate: isoDateFromGrid(year, month, range.endDay),
             type: option,
             mode,
+            notes: payload.notes,
+            countsAsShift: payload.countsAsShift,
           }),
         ),
         last(),
@@ -847,6 +941,10 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   }
 
   loadScheduleView(): void {
+    this.contextSubscriptions.unsubscribe();
+    this.contextSubscriptions = new Subscription();
+    this.previousGrid.set(null);
+    this.monthlyPreferences.set(new Map());
     this.syncWorkspacePeriod();
     this.loadingView.set(true);
     if (this.isExecutedView()) this.executedScheduleData.set(null);
@@ -856,6 +954,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
         this.workspace.scheduleMonthId.set(data.scheduleMonth.id);
         const periodKey = `${this.yearSig()}-${this.monthSig()}`;
         const published = data.scheduleMonth.status === 'PUBLISHED';
+        if (!published && data.scheduleMonth.status !== 'ARCHIVED') this.loadPlanningContext();
 
         if (!published) {
           this.executedDefaultPeriodKey = null;
@@ -863,6 +962,9 @@ export class ScheduleComponent implements OnInit, OnDestroy {
             this.scheduleView.set('planned');
             this.executedScheduleData.set(null);
           }
+        } else if (this.highlightSwapId()) {
+          this.executedDefaultPeriodKey = periodKey;
+          this.scheduleView.set('executed');
         } else if (this.executedDefaultPeriodKey !== periodKey) {
           // Abre em Realizada na primeira carga do mês publicado.
           this.executedDefaultPeriodKey = periodKey;
@@ -899,6 +1001,36 @@ export class ScheduleComponent implements OnInit, OnDestroy {
     });
   }
 
+  private loadPlanningContext(): void {
+    const year = this.yearSig();
+    const month = this.monthSig();
+    const previousYear = month === 1 ? year - 1 : year;
+    const previousMonth = month === 1 ? 12 : month - 1;
+    const isCurrent = () => this.yearSig() === year && this.monthSig() === month;
+    this.contextSubscriptions.add(this.scheduleService.getExecutedSchedule(previousYear, previousMonth).subscribe({
+      next: (data) => {
+        if (!isCurrent()) return;
+        this.previousGrid.set(buildScheduleGrid({ year: previousYear, month: previousMonth,
+          employees: data.employees, assignments: data.assignments, preAllocations: data.preAllocations,
+          operationalCadastros: data.operationalCadastros, shifts: data.shifts,
+        }));
+      },
+      error: (err: HttpErrorResponse) => {
+        if (isCurrent() && err.status !== 404) this.messages.add({ severity: 'warn', summary: 'Mês anterior',
+          detail: 'Não foi possível carregar a escala realizada anterior. A escala atual continua disponível.' });
+      },
+    }));
+    this.contextSubscriptions.add(this.employeeService.listMonthlyShiftPreferences(year, month).subscribe({
+      next: (data) => {
+        if (isCurrent()) this.monthlyPreferences.set(new Map(data.preferences.map((p) => [p.employeeId, p.shiftCode])));
+      },
+      error: () => {
+        if (isCurrent()) this.messages.add({ severity: 'warn', summary: 'Preferências',
+          detail: 'Não foi possível carregar as preferências do mês. A escala atual continua disponível.' });
+      },
+    }));
+  }
+
   loadExecutedScheduleView(showLoading = true): void {
     if (showLoading) this.loadingView.set(true);
     this.executedScheduleData.set(null);
@@ -915,6 +1047,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
           operationalCadastros: data.operationalCadastros,
           shifts: data.shifts,
           shiftSwaps: data.shiftSwaps,
+          highlightSwapId: this.highlightSwapId(),
         });
         this.exportService.prepareExportPayload(grid);
       },
@@ -979,7 +1112,12 @@ export class ScheduleComponent implements OnInit, OnDestroy {
       : this.scheduleService.manualMove(monthId, payload);
   }
 
+  clearHighlightSwap(): void {
+    this.highlightSwapId.set(null);
+  }
+
   prevMonth(): void {
+    this.highlightSwapId.set(null);
     const m = this.monthSig();
     const y = this.yearSig();
     if (m === 1) {
@@ -992,6 +1130,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   }
 
   nextMonth(): void {
+    this.highlightSwapId.set(null);
     const m = this.monthSig();
     const y = this.yearSig();
     if (m === 12) {
@@ -1004,6 +1143,7 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   }
 
   goToday(): void {
+    this.highlightSwapId.set(null);
     const now = new Date();
     this.yearSig.set(now.getFullYear());
     this.monthSig.set(now.getMonth() + 1);
@@ -1091,6 +1231,11 @@ export class ScheduleComponent implements OnInit, OnDestroy {
   onPendingCellClicked(event: GridCellClickEvent): void {
     // Troca de turno: aprovação só na escala realizada.
     if (this.isExecutedView()) {
+      if (event.cell.swapAppliedId) {
+        const id = event.cell.swapAppliedId;
+        this.highlightSwapId.set(this.highlightSwapId() === id ? null : id);
+        return;
+      }
       const swap = event.cell.shiftSwap;
       if (!swap) return;
       const y = this.yearSig();

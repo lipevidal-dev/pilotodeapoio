@@ -86,7 +86,13 @@
 
         <th>Cadastro</th>
 
-        <th class="actions-header">Ações</th>
+        <th colspan="3" class="actions-block-header">
+          <div class="actions-header-grid">
+            <span>Editar</span>
+            <span>Ativar/<wbr>Desativar</span>
+            <span>Apagar</span>
+          </div>
+        </th>
 
       </tr>
 
@@ -122,44 +128,36 @@
 
         <td>{{ formatDate(emp.createdAt) }}</td>
 
-        <td class="actions-cell">
-
-          <p-button
-
-            icon="pi pi-pencil"
-
-            severity="secondary"
-
-            [text]="true"
-
-            (onClick)="openEdit(emp)"
-
-          />
-
-          <p-button
-
-            [icon]="emp.active ? 'pi pi-ban' : 'pi pi-check-circle'"
-
-            [severity]="emp.active ? 'warn' : 'success'"
-
-            [text]="true"
-
-            (onClick)="toggleActive(emp)"
-
-          />
-
-          <p-button
-
-            icon="pi pi-trash"
-
-            severity="danger"
-
-            [text]="true"
-
-            (onClick)="confirmDelete(emp)"
-
-          />
-
+        <td colspan="3" class="actions-cell">
+          <div class="actions-row">
+            <div class="action-item">
+              <p-button
+                icon="pi pi-pencil"
+                severity="secondary"
+                [text]="true"
+                title="Editar"
+                (onClick)="openEdit(emp)"
+              />
+            </div>
+            <div class="action-item">
+              <p-button
+                [icon]="emp.active ? 'pi pi-check-square' : 'pi pi-ban'"
+                [severity]="emp.active ? 'success' : 'danger'"
+                [text]="true"
+                [title]="emp.active ? 'Definir data de inativação' : 'Ativar funcionário'"
+                (onClick)="toggleActive(emp)"
+              />
+            </div>
+            <div class="action-item">
+              <p-button
+                icon="pi pi-trash"
+                severity="danger"
+                [text]="true"
+                title="Apagar"
+                (onClick)="confirmDelete(emp)"
+              />
+            </div>
+          </div>
         </td>
 
       </tr>
@@ -188,7 +186,7 @@
 
   [visible]="dialogVisible()"
 
-  (visibleChange)="dialogVisible.set($event)"
+  (visibleChange)="onDialogVisibleChange($event)"
 
   [modal]="true"
 
@@ -240,6 +238,8 @@
 
         [(ngModel)]="formRoleId"
 
+        (ngModelChange)="onRoleChange()"
+
         optionLabel="label"
 
         optionValue="value"
@@ -281,6 +281,91 @@
       <label for="formActive">Ativo</label>
 
     </div>
+
+    @if (!formActive) {
+      <div class="inactivation-date-field">
+        <label class="field-label" for="formInactiveAt">Data de inativação</label>
+        <p-datepicker
+          [(ngModel)]="formInactiveAt"
+          inputId="formInactiveAt"
+          dateFormat="dd/mm/yy"
+          [showIcon]="true"
+          [showButtonBar]="true"
+          placeholder="A partir de quando sai da escala"
+          class="w-full"
+        />
+        <small class="section-hint">O funcionário permanece na escala até o dia anterior a esta data.</small>
+      </div>
+    }
+
+    <section class="restriction-section manual-schedule-section">
+      <div class="flex align-items-center gap-2">
+        <p-checkbox
+          [(ngModel)]="formManualScheduleOnly"
+          [binary]="true"
+          inputId="formManualScheduleOnly"
+        />
+        <label for="formManualScheduleOnly" class="section-title inline-title">
+          Escala manual
+        </label>
+      </div>
+      <p class="section-hint">
+        Mantém o funcionário visível na Escala para lançar turnos e pré-alocações, mas não o inclui
+        na geração automática.
+      </p>
+    </section>
+
+    <section class="restriction-section portal-access-section">
+
+      <h3 class="section-title">Acesso ao portal colaborador</h3>
+
+      <p class="section-hint">Credenciais para o funcionário entrar no portal e ver a escala.</p>
+
+      <div>
+
+        <label class="field-label">Login</label>
+
+        <input
+
+          pInputText
+
+          class="w-full"
+
+          [(ngModel)]="formPortalLogin"
+
+          autocomplete="off"
+
+          placeholder="Ex.: joao.silva"
+          maxlength="20"
+
+        />
+
+      </div>
+
+      <div>
+
+        <label class="field-label">Senha</label>
+
+        <input
+
+          pInputText
+
+          type="password"
+
+          class="w-full"
+
+          [(ngModel)]="formPortalPassword"
+
+          autocomplete="new-password"
+          maxlength="20"
+
+        />
+
+        <small class="field-hint">{{ portalPasswordHint() }}</small>
+
+      </div>
+
+    </section>
 
 
 
@@ -328,27 +413,50 @@
 
 
 
+    @if (showShiftPreferenceSection()) {
+      <section class="restriction-section shift-preference-section">
+        <h3 class="section-title">Preferência de turno</h3>
+        <p class="section-hint">{{ shiftPreferenceHint() }}</p>
+        @if (primaryShiftOptions().length <= 1) {
+          <p-message
+            severity="warn"
+            text="Nenhum turno ativo cadastrado para este cargo. Verifique Configurações → Turnos."
+          />
+        } @else {
+          <div>
+            <label class="field-label">Turno preferencial</label>
+            <p-select
+              [options]="primaryShiftOptions()"
+              [(ngModel)]="formPrimaryPreferredShiftId"
+              optionLabel="label"
+              optionValue="value"
+              placeholder="Nenhum"
+              class="w-full"
+            />
+          </div>
+        }
+      </section>
+    }
+
+
+
     <section class="restriction-section fcf-section">
 
-      <div class="flex align-items-center gap-2">
-
-        <p-checkbox
-
-          [(ngModel)]="formIsFcf"
-
-          [binary]="true"
-
-          inputId="formIsFcf"
-
-        />
-
-        <label for="formIsFcf" class="section-title inline-title">Cargo FCF</label>
-
+      <div class="cargo-functions">
+        <div class="flex align-items-center gap-2">
+          <p-checkbox [(ngModel)]="formIsFcf" [binary]="true" inputId="formIsFcf" />
+          <label for="formIsFcf" class="section-title inline-title">Cargo FCF</label>
+        </div>
+        <div class="flex align-items-center gap-2">
+          <p-checkbox [(ngModel)]="formIsCmte" [binary]="true" inputId="formIsCmte" />
+          <label for="formIsCmte" class="section-title inline-title">Função CMTE</label>
+        </div>
       </div>
 
       <p class="section-hint">
-        Marque para identificar pilotos FCF. Configure o turno prioritário (T9) e o dia da semana em
-        <strong>Configurações → Motor de Escala → Funcionários no escopo</strong>.
+        FCF configura o turno prioritário (T9) e o dia da semana em
+        <strong>Configurações → Motor de Escala → Funcionários no escopo</strong>. CMTE aparece em
+        grupo próprio, logo abaixo dos PAOs normais, e pode ser ocultado na tela da Escala.
       </p>
 
     </section>
@@ -356,35 +464,40 @@
 
 
     <section class="restriction-section instruction-section">
-
-      <div class="flex align-items-center gap-2">
-
-        <p-checkbox
-
-          [(ngModel)]="formInInstruction"
-
-          [binary]="true"
-
-          inputId="formInInstruction"
-
-        />
-
-        <label for="formInInstruction" class="section-title inline-title">Em instrução</label>
-
-      </div>
-
+      <h3 class="section-title">Período de instrução</h3>
       <p class="section-hint">
-        Turnos alocados para este funcionário serão gravados como instrução (ex.: T6 → TI6) e exibidos em
-        amarelo na escala.
+        Durante o período, turnos alocados para este funcionário serão gravados como instrução (ex.:
+        T6 → TI6) e exibidos em amarelo na escala. Após a data fim, novos turnos voltam ao normal.
       </p>
-
+      <div class="instruction-dates">
+        <div class="field-group">
+          <label class="field-label">Início</label>
+          <p-datepicker
+            [(ngModel)]="formInstructionStartDate"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [showButtonBar]="true"
+            placeholder="Data início"
+          />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Fim</label>
+          <p-datepicker
+            [(ngModel)]="formInstructionEndDate"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [showButtonBar]="true"
+            placeholder="Data fim"
+          />
+        </div>
+      </div>
     </section>
 
   </div>
 
   <ng-template pTemplate="footer">
 
-    <p-button label="Cancelar" severity="secondary" (onClick)="dialogVisible.set(false)" />
+    <p-button label="Cancelar" severity="secondary" (onClick)="onDialogVisibleChange(false)" />
 
     <p-button
 

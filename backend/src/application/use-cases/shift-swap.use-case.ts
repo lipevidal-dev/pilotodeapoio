@@ -2,6 +2,13 @@ import type { EmployeeType, Prisma } from "@prisma/client";
 import { prisma } from "../../infrastructure/database/prisma-client.js";
 import { isoDateKey, toDbDate } from "../../domain/rules/date-keys.js";
 import {
+  isBlankSwapToken,
+  isNoOpSelfSwap,
+  snapshotForPeerOnDate,
+  snapshotForSwapApply,
+  uniquePeerSwapIsos,
+} from "../../domain/schedule/shift-swap-dates.js";
+import {
   ShiftSwapRepository,
   type ShiftSwapWithParties,
 } from "../../infrastructure/repositories/shift-swap.repository.js";
@@ -50,17 +57,12 @@ type DaySnapshot = {
     notes: string | null;
     startTime: string | null;
     endTime: string | null;
+    countsAsShift: boolean;
   } | null;
 };
 
 function normalizeCode(code: string | null | undefined): string {
   return (code ?? "").trim().toUpperCase();
-}
-
-function addDaysIso(iso: string, days: number): string {
-  const d = toDbDate(iso);
-  d.setUTCDate(d.getUTCDate() + days);
-  return isoDateKey(d);
 }
 
 function isDateInMonth(iso: string, year: number, month: number): boolean {
@@ -171,14 +173,7 @@ async function tokenForEmployeeDay(
 }
 
 function isBlankDisplayToken(code: string | null | undefined): boolean {
-  const raw = (code ?? "").trim();
-  if (!raw) return true;
-  return raw
-    .split("+")
-    .every((part) => {
-      const p = part.trim().toLowerCase();
-      return !p || p === "em branco" || p === "-";
-    });
+  return isBlankSwapToken(code);
 }
 
 async function readExecutedDay(
@@ -213,6 +208,7 @@ async function readExecutedDay(
             notes: preAllocation.notes,
             startTime: preAllocation.startTime,
             endTime: preAllocation.endTime,
+            countsAsShift: preAllocation.countsAsShift ?? false,
           }
         : null,
     },
@@ -264,21 +260,24 @@ async function writeExecutedDay(
         notes: day.preAllocation.notes,
         startTime: day.preAllocation.startTime,
         endTime: day.preAllocation.endTime,
+        countsAsShift: day.preAllocation.countsAsShift ?? false,
       },
     });
   }
 }
 
+function storedIsoDates(
+  dates: Array<string | Date> | null | undefined,
+  fallback: string | Date | null | undefined,
+): string[] {
+  if (dates && dates.length > 0) return dates.map((d) => isoDateKey(d));
+  if (fallback) return [isoDateKey(fallback)];
+  return [];
+}
+
 function mapSwap(row: ShiftSwapWithParties) {
-  const requesterDates =
-    row.requesterDates?.length > 0
-      ? row.requesterDates.map((d) => isoDateKey(d))
-      : expandConsecutiveDates(isoDateKey(row.date), row.pairLength);
-  const targetStart = row.targetDate ? isoDateKey(row.targetDate) : isoDateKey(row.date);
-  const targetDates =
-    row.targetDates?.length > 0
-      ? row.targetDates.map((d) => isoDateKey(d))
-      : expandConsecutiveDates(targetStart, row.pairLength);
+  const requesterDates = storedIsoDates(row.requesterDates, row.date);
+  const targetDates = storedIsoDates(row.targetDates, row.targetDate ?? row.date);
 
   return {
     id: row.id,
@@ -305,23 +304,13 @@ function mapSwap(row: ShiftSwapWithParties) {
   };
 }
 
-function expandConsecutiveDates(startIso: string, length: number): string[] {
-  const n = Math.max(1, length || 1);
-  const out: string[] = [];
-  for (let i = 0; i < n; i++) out.push(addDaysIso(startIso, i));
-  return out;
-}
-
 function normalizeDateList(
   dates: string[],
-  pairLength: number | undefined,
+  _pairLength: number | undefined,
   year: number,
   month: number,
 ): string[] {
-  let list = [...new Set(dates.map((d) => isoDateKey(d)))].sort();
-  if (list.length === 1 && pairLength && pairLength > 1) {
-    list = expandConsecutiveDates(list[0]!, pairLength);
-  }
+  const list = [...new Set(dates.map((d) => isoDateKey(d)))].sort();
   if (list.length < 1) {
     throw new ShiftSwapNotAllowedError("Selecione ao menos um dia.");
   }
@@ -335,15 +324,8 @@ function normalizeDateList(
 
 /** Pares origem↔destino para aplicar/exibir a troca. */
 function resolveSwapDatePairs(row: ShiftSwapWithParties): Array<{ sourceIso: string; targetIso: string }> {
-  const requesterDates =
-    row.requesterDates?.length > 0
-      ? row.requesterDates.map((d) => isoDateKey(d))
-      : expandConsecutiveDates(isoDateKey(row.date), row.pairLength);
-  const targetStart = row.targetDate ? isoDateKey(row.targetDate) : isoDateKey(row.date);
-  const targetDates =
-    row.targetDates?.length > 0
-      ? row.targetDates.map((d) => isoDateKey(d))
-      : expandConsecutiveDates(targetStart, row.pairLength);
+  const requesterDates = storedIsoDates(row.requesterDates, row.date);
+  const targetDates = storedIsoDates(row.targetDates, row.targetDate ?? row.date);
   const n = Math.min(requesterDates.length, targetDates.length);
   const pairs: Array<{ sourceIso: string; targetIso: string }> = [];
   for (let i = 0; i < n; i++) {
@@ -357,11 +339,6 @@ export type ShiftSwapDto = ReturnType<typeof mapSwap>;
 function isApaoEmployee(employee: { type: EmployeeType; role?: { code: string } | null }): boolean {
   const cargo = (employee.role?.code ?? employee.type).trim().toUpperCase();
   return employee.type === "APAO" || cargo === "APAO";
-}
-
-function isFaDisplayToken(token: string): boolean {
-  const t = token.trim().toUpperCase();
-  return t === "FA" || t.includes("FOLGA AGRUPADA");
 }
 
 export class ShiftSwapUseCase {
@@ -391,8 +368,16 @@ export class ShiftSwapUseCase {
       swapRepo.listApprovedForMonth(scheduleMonth.id),
     ]);
     const awaitingForMonth = awaitingAdmin.filter((r) => r.scheduleMonthId === scheduleMonth.id);
+    const approvedVisible = approved.filter((row) => {
+      const pairs = resolveSwapDatePairs(row);
+      return !isNoOpSelfSwap(
+        row.kind,
+        pairs.map((p) => p.sourceIso),
+        pairs.map((p) => p.targetIso),
+      );
+    });
     return Promise.all(
-      [...active, ...awaitingForMonth, ...approved].map((row) => this.toSwapDto(row)),
+      [...active, ...awaitingForMonth, ...approvedVisible].map((row) => this.toSwapDto(row)),
     );
   }
 
@@ -424,6 +409,16 @@ export class ShiftSwapUseCase {
     if (!scheduleMonth) return 0;
     const rows = (await swapRepo.listApprovedForMonth(scheduleMonth.id)).reverse();
     for (const row of rows) {
+      const pairs = resolveSwapDatePairs(row);
+      if (
+        isNoOpSelfSwap(
+          row.kind,
+          pairs.map((p) => p.sourceIso),
+          pairs.map((p) => p.targetIso),
+        )
+      ) {
+        continue;
+      }
       await prisma.$transaction(async (tx) => {
         if (row.kind === "SELF") await this.applySelfSwap(tx, row);
         else await this.applyPeerSwap(tx, row);
@@ -571,19 +566,6 @@ export class ShiftSwapUseCase {
       throw new ShiftSwapNotAllowedError("Selecione ao menos um dia para a troca.");
     }
 
-    const involvedDates = [...sourceDates, ...targetDates];
-    const dbDates = [...new Set(involvedDates)].map((d) => toDbDate(d));
-    const overlap = await swapRepo.findActiveOverlap({
-      scheduleMonthId: scheduleMonth.id,
-      dates: dbDates,
-      employeeIds: [params.requesterEmployeeId, params.targetEmployeeId],
-    });
-    if (overlap) {
-      throw new ShiftSwapNotAllowedError(
-        "Já existe uma troca em andamento envolvendo um desses colaboradores nestes dias.",
-      );
-    }
-
     const clientSource = splitClientTokens(params.requesterShiftCode, sourceDates.length);
     const clientTarget = splitClientTokens(params.targetShiftCode, targetDates.length);
     const sourceTokens: string[] = [];
@@ -599,20 +581,6 @@ export class ShiftSwapUseCase {
 
     const requesterShiftCode = sourceTokens.join("+");
     const targetShiftCode = targetTokens.join("+");
-    const approvedDuplicate = await swapRepo.findApprovedDuplicate({
-      scheduleMonthId: scheduleMonth.id,
-      requesterEmployeeId: params.requesterEmployeeId,
-      targetEmployeeId: params.targetEmployeeId,
-      requesterDates: sourceDates,
-      targetDates,
-      requesterShiftCode,
-      targetShiftCode,
-    });
-    if (approvedDuplicate) {
-      throw new ShiftSwapNotAllowedError(
-        "Esta mesma troca já foi aceita e consta no histórico. Recarregue a escala antes de criar uma nova solicitação.",
-      );
-    }
 
     const created = await swapRepo.create({
       scheduleMonthId: scheduleMonth.id,
@@ -634,8 +602,7 @@ export class ShiftSwapUseCase {
   }
 
   /**
-   * Realocação na própria escala (APAO): troca conteúdos entre sourceDate e targetDate.
-   * Folga agrupada (FA) é sempre tratada como bloco de 2 dias consecutivos.
+   * Realocação na própria escala (APAO): troca o conteúdo dos dias (incluindo em branco).
    * Aplica imediatamente na escala realizada (sem fila de admin).
    */
   async offerSelf(params: {
@@ -666,7 +633,7 @@ export class ShiftSwapUseCase {
 
     const scheduleMonth = await this.requirePublishedMonth(params.year, params.month);
 
-    let sourceDates = normalizeDateList(
+    const sourceDates = normalizeDateList(
       params.dates?.length ? params.dates : [params.sourceDate],
       params.pairLength,
       params.year,
@@ -678,33 +645,6 @@ export class ShiftSwapUseCase {
       params.year,
       params.month,
     );
-
-    // Se origem é FA e veio 1 dia, expande para o bloco de 2.
-    if (sourceDates.length === 1) {
-      const sourceStart = sourceDates[0]!;
-      const sourceCurr = await readExecutedDay(
-        prisma,
-        scheduleMonth.id,
-        params.employeeId,
-        sourceStart,
-      );
-      const sourcePrevIso = addDaysIso(sourceStart, -1);
-      const sourceNextIso = addDaysIso(sourceStart, 1);
-      const sourcePrev = isDateInMonth(sourcePrevIso, params.year, params.month)
-        ? await readExecutedDay(prisma, scheduleMonth.id, params.employeeId, sourcePrevIso)
-        : null;
-      const sourceNext = isDateInMonth(sourceNextIso, params.year, params.month)
-        ? await readExecutedDay(prisma, scheduleMonth.id, params.employeeId, sourceNextIso)
-        : null;
-      const currFa = isFaDisplayToken(displayTokenFromDay(sourceCurr.day));
-      const prevFa = sourcePrev ? isFaDisplayToken(displayTokenFromDay(sourcePrev.day)) : false;
-      const nextFa = sourceNext ? isFaDisplayToken(displayTokenFromDay(sourceNext.day)) : false;
-      if (currFa && prevFa) {
-        sourceDates = [sourcePrevIso, sourceStart];
-      } else if (currFa && nextFa) {
-        sourceDates = [sourceStart, sourceNextIso];
-      }
-    }
 
     if (sourceDates.length !== targetDates.length) {
       throw new ShiftSwapNotAllowedError(
@@ -719,18 +659,6 @@ export class ShiftSwapUseCase {
           "Os dias de destino não podem coincidir com os dias de origem.",
         );
       }
-    }
-
-    const dbDates = [...new Set([...sourceDates, ...targetDates])].map((d) => toDbDate(d));
-    const overlap = await swapRepo.findActiveOverlap({
-      scheduleMonthId: scheduleMonth.id,
-      dates: dbDates,
-      employeeIds: [params.employeeId],
-    });
-    if (overlap) {
-      throw new ShiftSwapNotAllowedError(
-        "Já existe uma troca em andamento envolvendo um desses dias.",
-      );
     }
 
     const clientSource = splitClientTokens(params.requesterShiftCode, sourceDates.length);
@@ -762,8 +690,9 @@ export class ShiftSwapUseCase {
           requesterShiftCode: sourceTokens.join("+"),
           targetShiftCode: targetTokens.join("+"),
           notes: params.notes?.trim() || null,
-          status: "AWAITING_ADMIN",
+          status: "APPROVED",
           respondedAt: now,
+          resolvedAt: now,
         },
         include: {
           requester: { include: { role: true } },
@@ -771,6 +700,7 @@ export class ShiftSwapUseCase {
           scheduleMonth: true,
         },
       });
+      await this.applySelfSwap(tx, created);
       return created;
     });
 
@@ -788,15 +718,6 @@ export class ShiftSwapUseCase {
     }
 
     const now = new Date();
-    const needsAdmin =
-      isApaoEmployee(row.requester) || isApaoEmployee(row.target);
-
-    if (needsAdmin) {
-      const updated = await swapRepo.updateStatus(swapId, "AWAITING_ADMIN", {
-        respondedAt: now,
-      });
-      return mapSwap(updated);
-    }
 
     await prisma.$transaction(async (tx) => {
       await this.applyPeerSwap(tx, row);
@@ -892,48 +813,90 @@ export class ShiftSwapUseCase {
     return scheduleMonth;
   }
 
+  /**
+   * Já efetivada: o solicitante está no dia do colega (e vice-versa) com o token da oferta.
+   * Evita desfazer a troca se reaplicar o mesmo registro duas vezes.
+   */
+  private async peerSwapAlreadyApplied(
+    tx: Tx,
+    row: ShiftSwapWithParties,
+    datePairs: Array<{ sourceIso: string; targetIso: string }>,
+    sourceTokens: string[],
+    targetTokens: string[],
+  ): Promise<boolean> {
+    const cross = datePairs.filter((p) => p.sourceIso !== p.targetIso);
+    if (cross.length < 1) return false;
+
+    for (let i = 0; i < datePairs.length; i++) {
+      const pair = datePairs[i]!;
+      if (pair.sourceIso === pair.targetIso) continue;
+      const wantRequester = (targetTokens[i] ?? "").trim();
+      const wantTarget = (sourceTokens[i] ?? "").trim();
+      const [requesterOnTarget, targetOnSource] = await Promise.all([
+        readExecutedDay(tx, row.scheduleMonthId, row.requesterEmployeeId, pair.targetIso),
+        readExecutedDay(tx, row.scheduleMonthId, row.targetEmployeeId, pair.sourceIso),
+      ]);
+      if (
+        !isBlankDisplayToken(wantRequester) &&
+        normalizeCode(displayTokenFromDay(requesterOnTarget.day)) !== normalizeCode(wantRequester)
+      ) {
+        return false;
+      }
+      if (
+        !isBlankDisplayToken(wantTarget) &&
+        normalizeCode(displayTokenFromDay(targetOnSource.day)) !== normalizeCode(wantTarget)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Troca PEER: cada data envolvida troca de dono no mesmo calendário.
+   * Castanho oferece 13 e Vilela 11 → Castanho fica com o 11, Vilela com o 13
+   * (e o conteúdo que cada um tinha no outro dia também cruza).
+   */
   private async applyPeerSwap(tx: Tx, row: ShiftSwapWithParties): Promise<void> {
     const datePairs = resolveSwapDatePairs(row);
-    const pairs: Array<{
-      requesterDay: DaySnapshot;
-      targetDay: DaySnapshot;
-      requesterDate: Date;
-      targetDate: Date;
-    }> = [];
+    const sourceTokens = splitClientTokens(row.requesterShiftCode, datePairs.length);
+    const targetTokens = splitClientTokens(row.targetShiftCode, datePairs.length);
+    if (await this.peerSwapAlreadyApplied(tx, row, datePairs, sourceTokens, targetTokens)) {
+      return;
+    }
+    const requesterSelected = new Map<string, string>();
+    const targetSelected = new Map<string, string>();
+    for (let i = 0; i < datePairs.length; i++) {
+      requesterSelected.set(datePairs[i]!.sourceIso, sourceTokens[i] ?? "");
+      targetSelected.set(datePairs[i]!.targetIso, targetTokens[i] ?? "");
+    }
 
-    for (const pair of datePairs) {
+    const writes: Array<{ dbDate: Date; toRequester: DaySnapshot; toTarget: DaySnapshot }> = [];
+    for (const iso of uniquePeerSwapIsos(datePairs)) {
       const [requesterPack, targetPack] = await Promise.all([
-        readExecutedDay(tx, row.scheduleMonthId, row.requesterEmployeeId, pair.sourceIso),
-        readExecutedDay(tx, row.scheduleMonthId, row.targetEmployeeId, pair.targetIso),
+        readExecutedDay(tx, row.scheduleMonthId, row.requesterEmployeeId, iso),
+        readExecutedDay(tx, row.scheduleMonthId, row.targetEmployeeId, iso),
       ]);
-      pairs.push({
-        requesterDay: requesterPack.day,
-        targetDay: targetPack.day,
-        requesterDate: requesterPack.dbDate,
-        targetDate: targetPack.dbDate,
+      writes.push({
+        dbDate: toDbDate(iso),
+        toRequester: snapshotForPeerOnDate(targetPack.day, iso, targetSelected),
+        toTarget: snapshotForPeerOnDate(requesterPack.day, iso, requesterSelected),
       });
     }
 
-    for (const p of pairs) {
-      await clearExecutedDay(tx, row.scheduleMonthId, row.requesterEmployeeId, p.requesterDate);
-      await clearExecutedDay(tx, row.scheduleMonthId, row.targetEmployeeId, p.targetDate);
+    for (const w of writes) {
+      await clearExecutedDay(tx, row.scheduleMonthId, row.requesterEmployeeId, w.dbDate);
+      await clearExecutedDay(tx, row.scheduleMonthId, row.targetEmployeeId, w.dbDate);
     }
-
-    for (const p of pairs) {
+    for (const w of writes) {
       await writeExecutedDay(
         tx,
         row.scheduleMonthId,
         row.requesterEmployeeId,
-        p.requesterDate,
-        p.targetDay,
+        w.dbDate,
+        w.toRequester,
       );
-      await writeExecutedDay(
-        tx,
-        row.scheduleMonthId,
-        row.targetEmployeeId,
-        p.targetDate,
-        p.requesterDay,
-      );
+      await writeExecutedDay(tx, row.scheduleMonthId, row.targetEmployeeId, w.dbDate, w.toTarget);
     }
   }
 
@@ -944,30 +907,24 @@ export class ShiftSwapUseCase {
     }
 
     const employeeId = row.requesterEmployeeId;
-    const pairs: Array<{ source: DaySnapshot; target: DaySnapshot; sourceDate: Date; targetDate: Date }> =
-      [];
+    const sourceTokens = splitClientTokens(row.requesterShiftCode, datePairs.length);
+    const targetTokens = splitClientTokens(row.targetShiftCode, datePairs.length);
 
-    for (const pair of datePairs) {
+    for (let i = 0; i < datePairs.length; i++) {
+      const pair = datePairs[i]!;
+      const sourceDate = toDbDate(pair.sourceIso);
+      const targetDate = toDbDate(pair.targetIso);
       const [sPack, tPack] = await Promise.all([
         readExecutedDay(tx, row.scheduleMonthId, employeeId, pair.sourceIso),
         readExecutedDay(tx, row.scheduleMonthId, employeeId, pair.targetIso),
       ]);
-      pairs.push({
-        source: sPack.day,
-        target: tPack.day,
-        sourceDate: sPack.dbDate,
-        targetDate: tPack.dbDate,
-      });
-    }
+      const toSource = snapshotForSwapApply(tPack.day, targetTokens[i] ?? "");
+      const toTarget = snapshotForSwapApply(sPack.day, sourceTokens[i] ?? "");
 
-    for (const p of pairs) {
-      await clearExecutedDay(tx, row.scheduleMonthId, employeeId, p.sourceDate);
-      await clearExecutedDay(tx, row.scheduleMonthId, employeeId, p.targetDate);
-    }
-
-    for (const p of pairs) {
-      await writeExecutedDay(tx, row.scheduleMonthId, employeeId, p.sourceDate, p.target);
-      await writeExecutedDay(tx, row.scheduleMonthId, employeeId, p.targetDate, p.source);
+      await clearExecutedDay(tx, row.scheduleMonthId, employeeId, sourceDate);
+      await clearExecutedDay(tx, row.scheduleMonthId, employeeId, targetDate);
+      await writeExecutedDay(tx, row.scheduleMonthId, employeeId, sourceDate, toSource);
+      await writeExecutedDay(tx, row.scheduleMonthId, employeeId, targetDate, toTarget);
     }
   }
 }
